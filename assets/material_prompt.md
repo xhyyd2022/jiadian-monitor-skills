@@ -116,7 +116,7 @@ see: references/contract.md, references/self_check_gates.md
 **网卡**所有物理网卡都会出（断开的也在，速率为 0）；**风扇**按通道号稳定编号。
   CPU    cpu_name(型号)  cpu_load(%)   cpu_temp(℃)    cpu_power(W)
          ＋条件槽 cpu_load_p(%) / cpu_load_e(%)（只在「大小核兼容模式」且机器有 P/E 分组时出现）
-  GPU    gpu1_name(型号) gpu1_load(%)  gpu1_mem_pct(%) gpu1_mem_used(MB) gpu1_mem_total(MB) gpu1_temp(℃) gpu1_fan(RPM)
+  GPU    gpu1_name(型号) gpu1_load(%)  gpu1_mem_pct(%) gpu1_mem_used(MB) gpu1_mem_total(MB) gpu1_temp(℃) gpu1_power(W) gpu1_fan(RPM)
   内存   mem_pct(%)    mem_used(GB)   mem_total(GB)
   磁盘   disk1_pct(%)  disk1_used(GB) disk1_total(GB)    disk1_temp(℃)  ＋ 合计 disk_all_pct/used/total
   网络   net1_down(KB/s) net1_up(KB/s) net1_total_down(GB) net1_total_up(GB)
@@ -127,13 +127,13 @@ see: references/contract.md, references/self_check_gates.md
   · 槽名 = **类别前缀 + 同类别内编号（从 1 起）+ 指标**。前缀固定为
     `mouse`(鼠标) / `kbd`(键盘) / `headset`(耳机/耳塞) / `gamepad`(手柄) / `dongle`(接收器) / `peri`(其他)。
     例：第一只鼠标 `mouse1_pct`、`mouse1_name`、`mouse1_status`；第一把键盘 `kbd1_pct`、`kbd1_name`、`kbd1_status`。
-  · `_pct` 的值**可能是字符串 `—`**（没认到 / 没协议 / 设备省电离线）。**必须**照 `cpu_load` 的
+  · `_pct` 的值**可能是字符串 `—`**（没认到 / 没协议 / 设备省电休眠）。**必须**照 `cpu_load` 的
     同一条约定处理：非数字就原样显示 `—`，**绝不能 `parseFloat` 后当 0** —— 0% 是「没电了」，
     「—」是「不知道」，两者在电池语义下差得极远。
-  · `_status` 是**文本槽**（`充电中` / `放电中` / `离线` / `未支持` / `未连接` / `—`），
+  · `_status` 是**文本槽**（`充电中` / `放电中` / `休眠` / `重试中` / `被占用` / `未支持` / `未连接` / `—`），
     **不要**配 `data-fmt` / `data-warn` / `data-danger` / `data-suffix`；要画充电图标就按文本判等
     （`v === '充电中'`），**不要**从 `_pct` 数值反推充电状态。
-  · `_name` 是**文本槽**（型号名，长度不定，可能 `VGN S99` 也可能 `Rapoo Gaming Device`）：
+  · `_name` 是**文本槽**（当前显示名，长度不定，可能 `VGN S99` 也可能 `Rapoo Gaming Device`）：
     给足宽度或做省略号，别假设长度。
   · **编号会变**：同一类别内按快照顺序编号，插拔设备会让后面的编号前移。只画一只鼠标就用 `mouse1_*`，
     不要为「稳定 ID」设计（没有这种东西）。
@@ -146,10 +146,10 @@ see: references/contract.md, references/self_check_gates.md
   也就是说 **数据来源是「配置文件 + 设备协议」，不是系统电量 API** —— 由此产生四条必须接受的事实：
   · **不是所有设备都能读到**：品牌没收录、或收录了但没有匹配该端点长度的协议档位 → `supported=false`，
     `_pct` 给 `—`、`_status` 给 `未支持`。画面上要能容下"未支持"这个状态，别只画百分比。
-  · **设备会睡**：无线鼠标静置一段时间就不回帧，这时是 `_status=离线`（有时还带上一轮读数）。
+  · **设备会睡**：无线鼠标静置一段时间就不回帧，这时是 `_status=休眠` 或 `重试中`（有时还带上一轮读数）。
     所以 `_pct` 与 `_status` **要成对显示**，只画一个大数字会让人以为那是实时值。
   · **刷新是 3 秒一轮，不是每帧**：别做"电流表指针抖动"这类高频动效，它没有新数据可跟。
-  · **`_name` 用的是型号/品牌**：界面里改过的显示名（v0.9.1 外设页）不会进素材槽，别指望显示自定义名。
+  · **`_name` 是当前显示名**（v1.0.1 起：`customName → name → defaultName → model → brand`）：外设页改过的名字会进素材槽，长度不定。
   · **单次请求失败会保留上一轮读数**（不闪 `—`）；只有设备真的消失才清成 `—`。
   · **一台设备可能同时占多条槽**（接收器 + 鼠标），编号按快照顺序，别假设 `mouse1` 一定是你那只。
   · 想直接看效果：内置主题里的 `键鼠电量深色` / `键鼠电量浅色` / `键鼠电量终端` 三套就是
@@ -410,7 +410,7 @@ see: references/contract.md, references/self_check_gates.md
      要么不用（div 自绘），要么在 CSS 里显式接管外观（见 2.4 / A15）
   □ 外设电量槽：`mouse1_pct` / `kbd1_pct` … 的**值可能是 `—`**，非数字必须原样显示；
      `_status` 是文本槽，充电判断按文本判等，不要从数值反推
-  □ 在线形态：页面自己取数（读 `?__api`）、资源相对或 https、失败显示 `—`/`离线`、不调 `/app/show` `/app/quit`
+  □ 在线形态：页面自己取数（读 `?__api`）、资源相对或 https、失败显示 `—`/`重试中`、不调 `/app/show` `/app/quit`
   □ **跑完第三部分四道闸门再交付**；FAIL 就地改并重跑整份清单；**有视觉能力就自己截图过闸门 4**
 
 ════════════════ 【我的画面需求】 ════════════════

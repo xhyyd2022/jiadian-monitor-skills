@@ -34,7 +34,7 @@ see: references/contract.md
   - `kind` = `number`（默认）或 `text`（型号这类固定文本，注入 `text` 而不是 `value`）；
   - `value` 是数字（读不到为 `null`）；`text` 是格式化好的串（如 `"66.4%"`）；
   - 注入数值槽用 `value`（让 `data-fmt` / `data-suffix` 生效），文本槽才用 `text`。
-- 索引里写「23 项基础指标」，但**数组长度按本机实例数展开**：多实例（GPU / 磁盘 / 网卡 / 风扇）
+- 索引里写「二十多项基础指标（每块 GPU 多 1 条功耗）」，但**数组长度按本机实例数展开**：多实例（GPU / 磁盘 / 网卡 / 风扇）
   各占若干条。本机实测（9700X + 5070Ti）为 **42 条**。不要假设固定条数。
 - 上位机没开 / 指标读不到时：数值槽给 `—` 或保持默认值，**页面必须有默认值**（不能白屏）。
   `/metrics` 整轮失败时，CPU 三槽（`cpu_load` / `cpu_load_p` / `cpu_load_e`）会被清成 `—`，
@@ -48,8 +48,8 @@ see: references/contract.md
 | 占位符 | 含义 | 单位 |
 | --- | --- | --- |
 | `<类别><编号>_pct` | 电量百分比（整数 0–100）；**读不到是字符串 `—`，不是 0** | % |
-| `<类别><编号>_name` | 型号名（文本槽，如 `VGN S99` / `Rapoo Gaming Device`） | — |
-| `<类别><编号>_status` | `充电中` / `放电中` / `离线` / `未支持` / `未连接` / `—`（文本槽） | — |
+| `<类别><编号>_name` | 当前显示名（文本槽，可自定义；如 `VGN S99` / `Rapoo Gaming Device`） | — |
+| `<类别><编号>_status` | `充电中` / `放电中` / `休眠` / `重试中` / `被占用` / `未支持` / `未连接` / `—`（文本槽） | — |
 | `peri_count` | 当前认到几台外设 | — |
 
 类别前缀：`Mouse→mouse`、`Keyboard→kbd`、`Headset|Earbuds→headset`、`Gamepad→gamepad`、
@@ -59,17 +59,19 @@ see: references/contract.md
   **绝不 `parseFloat` 当 0**（0% = 没电，`—` = 不知道，电池语义下不能混）。
 - **`_status` 是文本槽**：不配 `data-fmt`/`data-warn`/`data-danger`/`data-suffix`；
   充电图标按 `v === '充电中'` 判等，**不要**从 `_pct` 反推。
-  `_status` 由上位机按固定顺序判定：`!supported → 未支持`；`error && !online → 未连接`；
-  `charging === true → 充电中`；`charging === false → 放电中`；`!online → 离线`；否则 `—`。
-- **`_name` 的真实来源是 `model || brand`**：外设页里改过的「显示名」（v0.9.1）不会进素材槽；
-  名字长度从 `VGN S99` 到 `Rapoo Gaming Device` 不等，别假设长度。
+  `_status` 由上位机按固定顺序判定（v1.0.1 起按设备 `state`，不再“一次读不到就离线”）：
+  `!supported → 未支持`；`busy → 被占用`；`unavailable → 未连接`；`sleeping → 休眠`；
+  `retrying → 重试中`；`charging === true → 充电中`；`charging === false → 放电中`；
+  其余不在线才 `未连接`，否则 `—`。
+- **`_name` 是当前显示名**（v1.0.1 起注入顺序：`customName → name → defaultName → model → brand`）：
+  外设页里改过的名字会进素材槽；名字长度从 `VGN S99` 到 `Rapoo Gaming Device` 不等，别假设长度。
 - **编号会随插拔变化**：只画一只鼠标就用 `mouse1_*`，不要为「稳定 ID」设计。
 - `supported=false`（认得品牌但没协议）的设备照样出槽：`_pct`=`—`、`_status`=`未支持`、`_name` 有值。
 - **设备消失才清空**：设备从快照消失 → 对应槽被喂回 `—`；而单次 `/peripherals` 请求失败时
   整轮跳过、保留上一轮读数（不闪 `—`）。
 - **快照约 3 秒一轮**（`/peripherals` 里 `pollMs` 实测 3000），注入脚本每秒拉的是同一份快照 ——
-  所以别给电量做逐帧动效。快照里还有 `state`（`live`/`retrying`/`sleeping`/…）等诊断字段，
-  但**没有**映射成素材槽；素材只能看到 `_pct` / `_name` / `_status` / `peri_count`。
+  所以别给电量做逐帧动效。快照里还有 `state`（`live`/`retrying`/`sleeping`/`busy`/`unavailable`）等诊断字段，
+  它只用于派生上面的 `_status`，**不会**直接作为槽名；素材只能看到 `_pct` / `_name` / `_status` / `peri_count`。
 
 ## 编号规则（多实例）
 
@@ -120,6 +122,7 @@ see: references/contract.md
 | `gpu1_mem_used` | 显存已用 | MB | `MB` |
 | `gpu1_mem_total` | 显存总量 | MB | `MB` |
 | `gpu1_temp` | GPU 温度 | ℃ | `℃` |
+| `gpu1_power` | GPU 功耗（整卡，读不到为 `—`） | W | `W` |
 | `gpu1_fan` | GPU 风扇转速 | RPM | `RPM` |
 
 > **文本槽**：`cpu_name` / `gpu1_name` 注入的是**名字本身**（精简型号，如 `9700X`、`5070Ti`），
@@ -189,7 +192,7 @@ see: references/contract.md
 | 面板主题 | 推荐占位符 |
 | --- | --- |
 | CPU | `cpu_name` `cpu_load` `cpu_temp` `cpu_power`（需要时再加条件槽 `cpu_load_p` / `cpu_load_e`） |
-| GPU | `gpu1_name` `gpu1_load` `gpu1_mem_pct` `gpu1_mem_used` `gpu1_mem_total` `gpu1_temp` `gpu1_fan` |
+| GPU | `gpu1_name` `gpu1_load` `gpu1_mem_pct` `gpu1_mem_used` `gpu1_mem_total` `gpu1_temp` `gpu1_power` `gpu1_fan` |
 | 内存 / 磁盘 | `mem_pct` `mem_used` `mem_total` `disk1_pct` `disk1_used` `disk1_total` |
 | 网络 | `net1_down` `net1_up` `net1_total_down` `net1_total_up` |
 | 外设电量 | `mouse1_pct` `mouse1_name` `mouse1_status` `kbd1_pct` `kbd1_name` `kbd1_status` `peri_count` |

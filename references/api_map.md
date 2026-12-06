@@ -59,13 +59,13 @@ HID 外设轮询（3s 一轮）──────────────┘    
 | GET | `/` | JSON | 自描述索引：`{name, version, note, base, endpoints[]}` |
 | GET | `/version` | JSON | `{"version":"0.9.1"}`（等于程序版本） |
 | GET | `/health` | text | `ok`（2 字节） |
-| GET | `/metrics` | JSON 数组 | 每项 `{key, group, label, value, unit, text, source, kind}`；`kind` = `number` / `text`；读不到 `value=null`。索引里写「23 项基础指标」，**数组长度随本机实例数展开**（本机实测 42 条：3 块盘、2 块网卡、4 路风扇…） |
+| GET | `/metrics` | JSON 数组 | 每项 `{key, group, label, value, unit, text, source, kind}`；`kind` = `number` / `text`；读不到 `value=null`。索引里写「二十多项基础指标（v1.0.1 起每块 GPU 多 1 条功耗）」，**数组长度随本机实例数展开**（本机实测 42 条：3 块盘、2 块网卡、4 路风扇…） |
 | GET | `/units` | JSON | `{"mode":"auto"| "manual", "units":{族:单位}}`；族固定四类：`capacity` / `rate` / `temperature` / `duration`，空串 = 跟随素材 |
 | GET | `/settings` | JSON | 全部设置（camelCase）：`silentStart/highFps/hybridCompat/logging/logLevel/theme/closeToTray/devtools/unitMode/unitCapacity/unitRate/unitTemp/unitDuration/peripheralNames`。**没有 `[proxy]`**（见 §6） |
 | GET | `/devices` | JSON 数组 | 每项 `{connected, width, height, serial, variant, path}`；本地 WinUSB 枚举 + 8765 富化，未连接设备给空字段 |
 | GET | `/link` | JSON | `{"open":true,"ready":true,"serial":"…"}`（USB 是否已接管） |
 | GET | `/themes` | JSON 数组 | `[{name, page, variants:[{tag, page, width, height}]}]`；`page` 相对 `assets/`（如 `圆环仪表盘/v2/index.html`）。**存在只有 `v2` 变体的主题**（如「紫绿初号机监控台」） |
-| GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dir, dirLabel, pollMs, updatedMs, devices[], errors[]}`。`devices[i]` 字段见 §3.3 |
+| GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dir, dirLabel, pollMs, updatedMs, devices[], blocked[], errors[]}`。`devices[i]` 字段见 §3.3；`blocked[]` 是被屏蔽的键（`设备名` 同族 / `设备名@短指纹` 单台），被屏蔽设备已从 `devices[]` 移除 |
 | POST | `/peripherals/refresh` | text | `refreshing`——立即重读协议 JSON 并轮询一轮，不等 3s |
 | POST（GET 也兼容） | `/app/show` | text | `ok`——唤起主窗口 |
 | POST（GET 也兼容） | `/app/quit` | text | `quitting`——归还设备后退出 |
@@ -100,11 +100,14 @@ HID 外设轮询（3s 一轮）──────────────┘    
    - 类别前缀：`Mouse→mouse`、`Keyboard→kbd`、`Headset|Earbuds→headset`、`Gamepad→gamepad`、
      `Dongle→dongle`、其他→`peri`；**同类别内从 1 编号**（按快照顺序）。
    - `_pct` = `battery`（仅当 `supported && battery != null`），否则字符串 `—`；
-   - `_name` = `model || brand || '—'`（**注意：v0.9.1 支持编辑显示名，但注入槽用的仍是 `model`/`brand`，
-     改过的名字不会进素材**）；
-   - `_status` 映射（严格按 `pipeline.rs::pstatus`）：
-     `!supported → 未支持`；`error && !online → 未连接`；`charging === true → 充电中`；
-     `charging === false → 放电中`；`!online → 离线`；否则 `—`。
+   - `_name` = 当前显示名，注入顺序 `customName || name || defaultName || model || brand || '—'`
+     （v1.0.1 起外设页改过的名字会进素材槽）；
+   - `_status` 映射（严格按 `pipeline.rs::pstatus`，v1.0.1 起按设备 `state`）：
+     `!supported → 未支持`；`busy → 被占用`；`unavailable → 未连接`；`sleeping → 休眠`；
+     `retrying → 重试中`；`charging === true → 充电中`；`charging === false → 放电中`；
+     其余不在线 → `未连接`；否则 `—`。单次读失败 / 整轮瞬断只显示 `重试中`/`休眠`，不判“已断开”。
+   - **屏蔽**：外设页可屏蔽「同族（按设备名）」或「单台（名字@短指纹）」，被屏蔽项在快照生成时
+     就从 `devices[]` 移除（`blocked[]` 仍列出来供界面恢复），素材侧自然看不到；插拔不受影响。
    - `peri_count` = 本轮 `devices.length`（认到几台，不是「几台有电」）。
    - **请求失败（null）时整轮跳过**，保留上一轮外设槽；只有设备从快照消失才把对应槽喂回 `—`。
    - 外设数据本身是后台 **3 秒一轮**（`/peripherals` 的 `pollMs`），注入脚本每秒拉的是同一份快照。

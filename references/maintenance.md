@@ -186,3 +186,17 @@ python scripts/check_material.py <坏素材>.html --no-render                   
 `add_manifest.py --all --check`（16 套均有清单）、`sync_base.py --check`（已是最新）、GBK 负例不崩溃。
 **素材库本轮未增删**：尝试回填内置的「本地图片底图」可通过闸门但违反本库「单文件 + 纯 CSS 底图」约定；
 「紫绿初号机监控台」B 层不达标（条/轨道重叠 + 1 处对比度 5.1:1），故保持 16 套。
+
+## 9. 2026-12-07 与 v1.0.1 对齐的改动（本次升级记录）
+
+| 改动 | 文件 | 依据 |
+|---|---|---|
+| 新增 GPU 功耗槽 `gpu1_power`（W，整卡；读不到为 `—`），补进字典与推荐组合 | `references/metrics.md`、`assets/material_prompt.md` | `app/src-tauri/src/source_lhws.rs`（LHS Power 传感器，优先 GPU/Total → Package → PCIe/Slot） |
+| 外设 `_status` 口径改为按 `state`：`休眠` / `重试中` / `被占用` / `未连接`，不再“一次读不到就离线”；`无 error && online` 旧判定作废 | `references/metrics.md`、`references/api_map.md`、`SKILL.md`、`references/contract.md`、`assets/material_prompt.md` | `app/src-tauri/src/pipeline.rs::pstatus`、`PeripheralsPage.vue::stateInfo` |
+| `_name` 改为当前显示名（`customName → name → defaultName → model → brand`）：外设页改名会进素材槽 | `references/metrics.md`、`references/api_map.md`、`SKILL.md` | `pipeline.rs::applyPeri` |
+| `/peripherals` 快照新增 `blocked[]`；外设支持「同族（设备名）」/「单台（名字@短指纹）」屏蔽，被屏蔽项在快照生成时移除 | `references/api_map.md`、`references/metrics.md` | `peripherals/mod.rs::run_round`、`settings.ini [peripherals] blocked=` |
+| 外设断开误判修复：单次/整轮失败、枚举瞬断只降级为「重试中/休眠」；整轮全失败不累计休眠 | `references/metrics.md`、`SKILL.md` | `peripherals/mod.rs`（整轮失败回滚 + 枚举失败沿用上轮）、`PeripheralsPage.vue` |
+| 数据源状态跨页同步、切换本地/在线自动续播、上位机三态探测 | 技能侧无需改动 | `app/src/composables/useLhwsState.ts`、`App.vue::setMode`、`handoff.rs`（均为上位机行为，不改变素材契约） |
+
+**本次验证**：`python scripts/sync_base.py --check` 通过（基础段未受本次文档改动影响）；
+素材契约未变（槽名只增 `gpu1_power`），既有 16 套参考素材无需重跑。
