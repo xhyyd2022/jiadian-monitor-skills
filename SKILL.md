@@ -34,10 +34,10 @@ see: references/capability.md
 | | **本地素材**（local，默认） | **在线素材**（online） |
 |---|---|---|
 | 形态 | 一个 `.html` 文件，放进 app 的 `assets/<主题>/v1p|v2/` | 一个能独立打开的页面，**托管在云端或局域网**（https / 私有地址 http） |
-| 取数 | 上位机**注入**脚本，每秒调 `__setSlot` | 页面**自己** `fetch('http://127.0.0.1:8766/metrics')`（app 不注入） |
+| 取数 | 上位机**注入**脚本，每秒调 `__setSlot`；进阶数据另开 `__setAdvanced` | 页面**自己** `fetch('http://127.0.0.1:8766/metrics')`（app 不注入）；进阶数据也自己 `POST /advanced` |
 | `__setSlot` | **必须实现**（C4） | **不要求**（实现了就能同时当本地素材用） |
 | 底图/资源 | 单文件；ⓑ 只能同目录文件名 | 可多文件、可相对路径引用；**不能** `file://` 或盘符绝对路径 |
-| 交付到哪 | 拷进 `assets/` | 填 URL 进 app 的「在线」页（`online/<slug>.toml`） |
+| 交付到哪 | 拷进 `assets/` | 填 URL 进 app 的「在线」页（`online/<slug>.toml`）；进阶声明手动写 `[advanced]` 镜像 |
 | 自检 | `check_material.py x.html` | 同上，加 `--mode online`（多查 A16–A19） |
 
 > 其余约束（视口锁死、`{{}}`↔`data-slot`、视觉下限、变化面积）**两种形态完全一样** ——
@@ -48,7 +48,7 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 声明范围（`enabled` / `all` / `hardware_types` / `sensor_types` / `identifiers`），并实现
 `window.__setAdvanced = function(data){…}`。两者都有才会每秒 `POST /advanced`，由后端按声明过滤；
 不写就不请求、不推送。标识符优先于类型条件；可用 `GET /advanced/schema` 查可选项。
-使用后主题/素材列表名称后会显示三角标。普通数据仍走 `__setSlot`，这条通道**不混入槽位**。
+使用后主题/素材列表名称后会显示警告标志。普通数据仍走 `__setSlot`，这条通道**不混入槽位**。
 
 **第二条通道：外设电量**。同一段注入脚本还会拉 `http://127.0.0.1:8766/peripherals`，
 把鼠标 / 键盘 / 耳机 / 手柄的电量映射成 `mouse1_pct` / `kbd1_pct` / `headset1_pct`…
