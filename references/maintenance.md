@@ -197,6 +197,7 @@ python scripts/check_material.py <坏素材>.html --no-render                   
 | `/peripherals` 快照新增 `blocked[]`；外设支持「同族（设备名）」/「单台（名字@短指纹）」屏蔽，被屏蔽项在快照生成时移除 | `references/api_map.md`、`references/metrics.md` | `peripherals/mod.rs::run_round`、`settings.ini [peripherals] blocked=` |
 | 外设断开误判修复：单次/整轮失败、枚举瞬断只降级为「重试中/休眠」；整轮全失败不累计休眠 | `references/metrics.md`、`SKILL.md` | `peripherals/mod.rs`（整轮失败回滚 + 枚举失败沿用上轮）、`PeripheralsPage.vue` |
 | 每帧变化面积 10% 由硬性契约改为推荐目标：超出只可能撕裂，轻度撕裂可接受；C6 不再参与返工判定 | `SKILL.md`、`references/{capability,self_check_gates,style_catalog,project}.md`、`assets/material_prompt.md`、`app/src/components/material_prompt.md` | 用户 2026-12-07 明确要求 |
+| 新增进阶原始传感器通道：素材用 `<script id="advanced-request">` 声明范围，`__setAdvanced` 申请推送，列表加三角标 | `SKILL.md`、`assets/material_prompt.md`、`references/metrics.md` | 用户 2026-12-11 确认；只有 LHS 原始传感器，普通指标/电量不进 |
 | 数据源状态跨页同步、切换本地/在线自动续播、上位机三态探测 | 技能侧无需改动 | `app/src/composables/useLhwsState.ts`、`App.vue::setMode`、`handoff.rs`（均为上位机行为，不改变素材契约） |
 
 **本次验证**：`python scripts/sync_base.py --check` 通过（基础段未受本次文档改动影响）；

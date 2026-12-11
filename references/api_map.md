@@ -66,6 +66,9 @@ HID 外设轮询（3s 一轮）──────────────┘    
 | GET | `/link` | JSON | `{"open":true,"ready":true,"serial":"…"}`（USB 是否已接管） |
 | GET | `/themes` | JSON 数组 | `[{name, page, variants:[{tag, page, width, height}]}]`；`page` 相对 `assets/`（如 `圆环仪表盘/v2/index.html`）。**存在只有 `v2` 变体的主题**（如「紫绿初号机监控台」） |
 | GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dir, dirLabel, pollMs, updatedMs, devices[], blocked[], errors[]}`。`devices[i]` 字段见 §3.3；`blocked[]` 是被屏蔽的键（`设备名` 同族 / `设备名@短指纹` 单台），被屏蔽设备已从 `devices[]` 移除 |
+| GET | `/advanced` | JSON | 全量原始传感器：`{meta, help, sensors[]}`；`sensors[i] = {hardware_type, hardware_name, sensor_type, name, identifier, value}`。**不是标准槽位**，给排查/导出用 |
+| GET | `/advanced/schema` | JSON | 当前机器的 `hardware_types / sensor_types / identifiers / sensor_count`，用于填 `advanced-request` |
+| POST | `/advanced` | JSON | body = `advanced-request`；按 `enabled/all/hardware_types/sensor_types/identifiers` 过滤后返回同结构；`identifiers` 非空时优先、忽略类型条件 |
 | POST | `/peripherals/refresh` | text | `refreshing`——立即重读协议 JSON 并轮询一轮，不等 3s |
 | POST（GET 也兼容） | `/app/show` | text | `ok`——唤起主窗口 |
 | POST（GET 也兼容） | `/app/quit` | text | `quitting`——归还设备后退出 |
@@ -75,7 +78,7 @@ HID 外设轮询（3s 一轮）──────────────┘    
 - 8766 可能落在 Windows 保留端口段。bind 失败报 `os error 10013` 时程序**每 5 秒重试**，
   面板会「有画面但数字不动」。素材里把 8766 当固定端口没问题，因为它就是固定设计（不可换）。
 - 基址不一定写死 `127.0.0.1`：注入脚本用「实际绑上的回环地址」拼 URL（IPv4 或 `[::1]`）。
-- `/metrics`、`/units`、`/peripherals` 是素材唯一会感知到的三个端点；其余是给界面 / 调试 / 第三方工具用的。
+- `/metrics`、`/units`、`/peripherals` 是普通素材会感知的三个端点；`/advanced*` 是**可选**的原始传感器通道，只有写了 `advanced-request` 且实现 `__setAdvanced` 才会被注入脚本主动 POST。
 
 ## 3. 注入脚本：素材实际拿到数据的唯一途径
 
@@ -88,6 +91,9 @@ HID 外设轮询（3s 一轮）──────────────┘    
    所以稳定期约 1Hz；单请求有 **4s AbortController 超时**，`cache:'no-store'`，
    网络/接口故障不会堆积旧响应。
 4. **拉什么**：每轮 `Promise.all` 并发拉 `/metrics`、`/units`、`/peripherals`。
+   另有一条**独立**的可选循环：页面有 `<script id="advanced-request">` 且 `typeof window.__setAdvanced === 'function'`
+   时，每秒 `POST /advanced`，body 为清单块内容；结果放 `window.__advanced` 并回调 `__setAdvanced`，不经过 `__setSlot`。
+   没有声明或没有回调就不发请求。
 5. **怎么喂**：
    - `kind === 'text'` → `__setSlot(key, String(text))`（如 `cpu_name` / `gpu1_name`）；
    - 其他（数值）→ 先按单位换算，再 `__setSlot(key, String(数值))`（**素材的 `data-fmt` 再决定小数位**）；

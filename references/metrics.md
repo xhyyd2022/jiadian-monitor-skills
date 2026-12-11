@@ -43,6 +43,12 @@ see: references/contract.md
   `mouse1_pct` / `kbd1_pct` 这类槽喂进**同一个** `__setSlot`。面板侧无感，仍然不用写 fetch。
 - **真实端点/失败行为/谁在调谁** → `references/api_map.md`。
 
+## 进阶原始传感器（不是槽位）
+
+`/advanced` / `POST /advanced` 返回的是 **LHS 全量原始传感器**（identifier + 原始值），
+**不能直接当 `data-slot`**；素材要用 `advanced-request` 声明范围并实现 `__setAdvanced`，详见 `SKILL.md`。
+普通指标与外设电量仍然只用本文件里的槽位；不要因为“想显示主板电压/风扇”就绕过 `metrics` 去写原始 identifier。
+
 ## 外设电量（鼠标 / 键盘 / 耳机）
 
 | 占位符 | 含义 | 单位 |

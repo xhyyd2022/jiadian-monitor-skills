@@ -1,6 +1,6 @@
 ---
 name: jiadian-monitor-skills
-description: Generate and validate single-file HTML materials for small embedded RGB565 panels (320x240 / 320x170) driven by an offscreen-browser + frame-diff streaming pipeline. Covers the material contract (fixed viewport, data-slot placeholders, __setSlot injection entry, background conventions), an embedded machine-readable manifest plus a JSON check report so downstream programs can scrape results, a self-contained checker (static A1-A19 + headless runtime B1-B7), the real local-API call map (8766 injection / 8765 USB handoff), the two delivery modes (local file with app-injected data, or an online page hosted on https/LAN that fetches the local API itself), and the full pitfall list. Use when asked to 生成/设计/排版 一块监控面板或仪表盘素材 for an embedded screen, 校验/自检 素材是否合规, review a panel HTML for contract, alignment or readability problems, 做一个托管到云端或局域网的在线面板, or build a library of panel styles. Do NOT use for previewing/rendering screenshots, for the streaming or delivery pipeline, or for general web pages.
+description: Generate and validate single-file HTML materials for small embedded RGB565 panels (320x240 / 320x170) driven by an offscreen-browser + frame-diff streaming pipeline. Covers the material contract (fixed viewport, data-slot placeholders, __setSlot injection entry, background conventions), an embedded machine-readable manifest plus a JSON check report so downstream programs can scrape results, a self-contained checker (static A1-A19 + headless runtime B1-B7), the real local-API call map (8766 injection / 8765 USB handoff), the two delivery modes (local file with app-injected data, or an online page hosted on https/LAN that fetches the local API itself), the optional advanced raw-sensor channel (`advanced-request` + `__setAdvanced` + `POST /advanced`, opt-in only), and the full pitfall list. Use when asked to 生成/设计/排版 一块监控面板或仪表盘素材 for an embedded screen, 校验/自检 素材是否合规, review a panel HTML for contract, alignment or readability problems, 做一个托管到云端或局域网的在线面板, or build a library of panel styles. Do NOT use for previewing/rendering screenshots, for the streaming or delivery pipeline, or for general web pages.
 agent_created: true
 ---
 
@@ -42,6 +42,13 @@ see: references/capability.md
 
 > 其余约束（视口锁死、`{{}}`↔`data-slot`、视觉下限、变化面积）**两种形态完全一样** ——
 > 因为下游是同一条抓帧 → 差分 → USB 链路。**云端只托管静态页面，数据始终留在本机。**
+
+**可选通道：进阶原始传感器（不是普通指标）**。普通指标与外设电量已经处理完；只有确实要用
+LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<script type="application/json" id="advanced-request">`
+声明范围（`enabled` / `all` / `hardware_types` / `sensor_types` / `identifiers`），并实现
+`window.__setAdvanced = function(data){…}`。两者都有才会每秒 `POST /advanced`，由后端按声明过滤；
+不写就不请求、不推送。标识符优先于类型条件；可用 `GET /advanced/schema` 查可选项。
+使用后主题/素材列表名称后会显示三角标。普通数据仍走 `__setSlot`，这条通道**不混入槽位**。
 
 **第二条通道：外设电量**。同一段注入脚本还会拉 `http://127.0.0.1:8766/peripherals`，
 把鼠标 / 键盘 / 耳机 / 手柄的电量映射成 `mouse1_pct` / `kbd1_pct` / `headset1_pct`…
