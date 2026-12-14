@@ -75,7 +75,7 @@ see: references/contract.md
 - `supported=false`（认得品牌但没协议）的设备照样出槽：`_pct`=`—`、`_status`=`未支持`、`_name` 有值。
 - **设备消失才清空**：设备从快照消失 → 对应槽被喂回 `—`；而单次 `/peripherals` 请求失败时
   整轮跳过、保留上一轮读数（不闪 `—`）。
-- **快照约 3 秒一轮**（`/peripherals` 里 `pollMs` 实测 3000），注入脚本每秒拉的是同一份快照 ——
+- **快照约 30 秒一轮**（`/peripherals` 里 `pollMs`，实测 30000；电量变化很慢，这是有意的最低间隔），注入脚本每秒拉的是同一份快照 ——
   所以别给电量做逐帧动效。快照里还有 `state`（`live`/`retrying`/`sleeping`/`busy`/`unavailable`）等诊断字段，
   它只用于派生上面的 `_status`，**不会**直接作为槽名；素材只能看到 `_pct` / `_name` / `_status` / `peri_count`。
 
@@ -222,7 +222,11 @@ jiadian-monitor.exe --peripherals-dump    # 打印 /peripherals 的同一份 JSO
 - 上表是**全部可用数据槽**，写面板时**只从这里选**，不要自造 `v1` / `s1` 之类。
 - 每个面板不必用全，按主题挑（如"GPU 面板"取 `gpu1_*` + `cpu_load` + `mem_pct`）。
 - 多实例按需取编号（`disk1_pct`、`disk2_pct`…），编号从 1 起、连续。
-- **没有的指标**（每核占用、电压、SMART、FPS 等）本版**不提供**，不要引用。
+- **没有的指标**（每核占用、电压、SMART 等）本版**不提供**，不要引用。
   P/E 核是**分组**占用率（`cpu_load_p` / `cpu_load_e`），条件出现，不是逐核数据。
-- 本表与 v0.9.1 实测对齐（2026-11-07 核对）；项目侧 `MONITOR_METRICS.md` 已于同日同步
-  （`cpu_fan` 已删、补 P/E 条件槽与 `kind` 字段），但仍以本表 + `--dump-metrics` 实际输出为准。
+- **FPS 与程序检测不在本表**：它们是 1.1.0 起的独立可选通道，不走 `data-slot`。
+  - FPS：`fps-request` + `__setFps`，字段用 `GET /fps/schema` / `GET /fps/snapshot` 查（89 项，含窗口字段）；
+  - 程序检测：素材自己读 `GET /activity`，名单标识来自 `activity.json` 的 `lists[].id`。
+  两者的用法与“必须先拿到文件”的要求见 `SKILL.md` 对应章节。
+- 本表与 **v1.1.0** 实测对齐（2026-12-14 核对）；`--dump-metrics` 仍是最终依据，
+  本机实例数决定实际编号（磁盘 / 网卡 / 风扇最多按实际数量展开）。

@@ -1,4 +1,4 @@
-<!--module
+﻿<!--module
 id: prompt
 title: 提示词（青春版）
 owns: 提示词正文与体量杠杆
@@ -42,6 +42,12 @@ see: references/contract.md, references/self_check_gates.md
    · **是否需要进阶数据（LHS 原始传感器）？**默认不需要；需要时**必须先有「导出全部快照」文件**，
      只从文件 `sensors[]` 选 `hardware_types` / `sensor_types` / `identifiers`，再生成 `advanced-request` +
      `__setAdvanced`。不需要就完全不写进阶块。
+   · **是否需要按程序 / 全屏自动切页？** 需要时**必须先拿到名单文件** `activity.json`（exe 同级，
+     由「设置 → 性能与数据源 → 程序检测」保存），只能使用其中的 `lists[].id` / `name`；
+     不得自造名单标识，也不要让素材提交程序名。切页规则由素材实现，但必须先问清用户要怎样切。
+   · **是否需要显示 FPS？** 需要时**必须先拿到 `GET /fps/snapshot` 导出的 JSON**（设置 → FPS → 导出 FPS JSON），
+     只从里面的字段挑；同时用户要在设置里开启 FPS 并完成「下载并校验」。
+     **只判断全屏不需要采集器**，此时不要写 FPS 采集块。两项都不需要就完全不写 fps / activity 逻辑。
    · **背景底图走哪种？**（三选一，必须问，见下）
    · **交付形态：本地素材，还是托管到云端 / 局域网的在线页面？**（必须问，见下）
    · 动效偏好？（完全静态 / 轻微呼吸感 / 有扫描线之类）
@@ -91,6 +97,13 @@ see: references/contract.md, references/self_check_gates.md
      `/metrics` 返回 `[{key, value, unit, kind?, text?}]`；`/units` 返回 `{mode, units}`；
      `/peripherals` 返回 `{devices: [...]}`。**`?__api` 里的端口必须解析**（上位机端口会变）。
      详细托管步骤 / CSP / 局域网限制 → 技能内 `references/online_hosting.md`。
+▷ 可选扩展先要文件（缺就先问，别猜、别编）
+   | 功能 | 必交文件 | 拿不到时 |
+   | FPS 帧率显示 | `fps-snapshot.json`（`GET /fps/snapshot` 或设置里的「导出 FPS JSON」） | 让用户先导出；仅需全屏就改用窗口字段，不申请采集 |
+   | 程序 / 全屏自动切页 | `activity.json`（含各名单 `id` 与 `name`） | 让用户先保存名单，或至少提供名单标识 |
+   | 进阶原始传感器 | 「导出全部快照」文件 | 让用户先导出 |
+   文件里的字段 / 标识是**唯一可信来源**；文档示例不能替代本机实际值。
+
 ▷ 工作流（四步；第 ④ 步是强制闸门）
   ① 复述理解 → ② **问清上面几件事** → ③ 写代码 → ④ 过「第三部分 · 交付闸门」
   闸门不过就**就地改代码**，改完**整份清单重跑**（不是只重跑失败那一项）。
@@ -143,7 +156,7 @@ see: references/contract.md, references/self_check_gates.md
   · `peri_count` 是认到的外设台数（整数）。想画「没有设备时显示占位」可以拿它做条件。
   · 目标设备电池图标 / 环形电量 / 双设备对比这类画面，**只用上面这几个槽**就能画完。
 ▷ **外设电量是怎么来的（画之前先知道边界，才不会设计出拿不到的画面）**：
-  上位机每 3 秒扫一遍本机 HID 端点（鼠标 / 键盘 / 耳机 / 接收器），拿 `VID:PID` 去查
+  上位机每 30 秒扫一遍本机 HID 端点（鼠标 / 键盘 / 耳机 / 接收器），拿 `VID:PID` 去查
   `peripherals/index.toml`（**PID → 品牌的索引**），命中了品牌再读 `peripherals/brands/<品牌>.toml`
   里该型号的**协议档位**，按协议文件描述的收发帧去问一次电量，最后汇总成 `GET /peripherals`。
   也就是说 **数据来源是「配置文件 + 设备协议」，不是系统电量 API** —— 由此产生四条必须接受的事实：
@@ -151,7 +164,7 @@ see: references/contract.md, references/self_check_gates.md
     `_pct` 给 `—`、`_status` 给 `未支持`。画面上要能容下"未支持"这个状态，别只画百分比。
   · **设备会睡**：无线鼠标静置一段时间就不回帧，这时是 `_status=休眠` 或 `重试中`（有时还带上一轮读数）。
     所以 `_pct` 与 `_status` **要成对显示**，只画一个大数字会让人以为那是实时值。
-  · **刷新是 3 秒一轮，不是每帧**：别做"电流表指针抖动"这类高频动效，它没有新数据可跟。
+  · **刷新是 30 秒一轮（电量变化很慢），不是每帧**：别做"电流表指针抖动"这类高频动效，它没有新数据可跟。
   · **`_name` 是当前显示名**（v1.0.1 起：`customName → name → defaultName → model → brand`）：外设页改过的名字会进素材槽，长度不定。
   · **单次请求失败会保留上一轮读数**（不闪 `—`）；只有设备真的消失才清成 `—`。
   · **一台设备可能同时占多条槽**（接收器 + 鼠标），编号按快照顺序，别假设 `mouse1` 一定是你那只。
@@ -245,10 +258,28 @@ see: references/contract.md, references/self_check_gates.md
   □ 数据只走独立回调，不进 __setSlot；使用后主题/素材列表名称后会显示“警告标志”。
   □ 选择条件可先查 `GET /advanced/schema`，别自己猜 identifier。
 
+■ 1.1c FPS（独立可选扩展，1.1.0 起）
+  说明：帧率是独立指标、独立接口；只有明确要求显示 FPS 时才接。
+  □ 开工前先拿到 `fps-snapshot.json`（`GET /fps/snapshot` 或设置里导出），从中挑**需要显示的字段**；没有文件就先问用户，不要凭示例猜。
+  □ FPS 只走 `POST /fps`，不放进普通指标、`advanced-request` 或 `__setAdvanced`。字段字典查 `GET /fps/schema`（89 项，含窗口字段），完整样本用 `GET /fps/snapshot`。
+  □ 本地素材在 `</body>` 前声明 `<script type="application/json" id="fps-request">{"fields":["displayedFps","presentedFps","MsBetweenPresents","PresentMode"]}</script>`，并实现 `window.__setFps = d => { /* 使用 d.displayedFps */ }`。申请后每秒回调一次，值不变也回调。
+  □ 空值 / `null` 显示 —，**不要当 0**；`displayedFps` 与 `presentedFps` 口径不同，标题写清用哪一个。
+  □ 用户需在设置里开启 FPS 并完成「下载并校验」；未安装时回调不会来，页面要能停在 — 并说明原因。
+  □ 使用 FPS 的素材会在列表名称旁显示警告标志（三角形感叹号）；仅全屏字段同样算使用扩展。
+  □ 只需全屏状态可申请 `isFullscreen`（属于窗口字段），**无需启动 PresentMon**。
+  □ 一个 HTML 内有多块独立区域时可用页面组（仅本地素材注入）：`const g = window.jiadianGroups.subscribe('main', { fps: ['displayedFps'], onData(d){…}, onWindow(w){…} });`，返回 `{ setVisible(v), dispose() }`。`onData` 只收到本组申请的字段，`onWindow` 收到窗口状态与变化（含 `seq`、`initial`）。整页 `fps-request` 与各组在每秒合并为一次请求，字段互不串；`setVisible(false)` 或页面隐藏时暂停。
+
+■ 1.1d 程序检测（独立可选，1.1.0 起）
+  说明：名单在应用内维护，素材只按名单标识读状态，并自行决定是否切页。
+  □ 开工前先拿到 `activity.json`（「设置 → 性能与数据源 → 程序检测」保存），只用其中的 `lists[].id` / `name`；不得自造标识，也不提交程序名。
+  □ 每秒读一次 `GET /activity`，返回 `isFullscreen`（null = 未开启或未知）、`windowMode`、`confidence`、`processes`（false = 快照失败）、`lists.<标识>.{name,running,foreground}`。
+  □ `running` 只统计**有窗口打开**的程序：只剩托盘图标、没有窗口不算运行；`foreground` 表示其窗口是否在前台。`null` 表示未开启或暂时无法判断，**与 `false`（已检测且未命中）必须分开处理**。
+  □ 切页、防抖与多个名单同时命中时的优先级都由素材决定；应用内不实现自动切页，也不注入该逻辑。示例骨架见 `app/assets/自动切页演示/v1p/index.html`。
+  □ 读取 `/activity` 的素材也会在列表名称旁显示警告标志（三角形感叹号）。
 
 ■ 1.2 文本槽（会变的文字怎么标）
-  说明：页面与上位机之间**唯一**的数据通道，全部硬性。
-  静态文字（标题 / 单位 / 说明）**直接写死，不加 data-slot**；会变的文字**一律**用
+  本节只适用于普通指标和外设。进阶原始传感器见 1.1b，FPS 独立扩展见 1.1c，程序检测见 1.1d。
+  静态文字（标题 / 单位 / 说明）**直接写死，不加 data-slot**。普通指标和外设的动态文字用
   {{名字}} 占位符 + **同名** data-slot，**名字必须取自【标准占位符】**（如 cpu_load / gpu1_temp）：
        <span data-slot="cpu_load" data-fmt="0" data-suffix="%" data-warn="75" data-danger="90">{{cpu_load}}</span>
   □ data-fmt = 小数位；data-group="1" = 千分位；data-suffix = 单位
@@ -440,6 +471,11 @@ see: references/contract.md, references/self_check_gates.md
 交付形态：☐ 本地素材（上位机注入取数）   ☐ 在线页面（自己取数；托管地址 ______________________）
 监控传感器：__________________________________（从【标准占位符】里挑，如 cpu_load / gpu1_temp / mem_pct /
                                               只画外设电量就用 mouse1_pct / kbd1_pct / mouse1_status）
+可选扩展（逐项勾选，勾了就附对应文件）：
+  ☐ 进阶原始传感器 —— 附「导出全部快照」文件：____________
+  ☐ FPS 显示 —— 附 `fps-snapshot.json`：____________（需在设置里开启 FPS 并完成下载校验）
+  ☐ 程序 / 全屏自动切页 —— 附 `activity.json`：____________
+     切页规则：全屏 → ____ ｜ 名单前台 → ____ ｜ 仅后台有窗口 → ____ ｜ 都未命中 → ____
 内容：____________________________________________
 （示例：深色科技风性能监控面板：顶部标题与状态灯；左侧 CPU / 内存两个卡片，各带百分比数字与
 进度条；右下角一个小柱状图（6 根错相位跳动）；底部一条告警行。

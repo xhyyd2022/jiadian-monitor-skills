@@ -1,6 +1,6 @@
 ---
 name: jiadian-monitor-skills
-description: Generate and validate single-file HTML materials for small embedded RGB565 panels (320x240 / 320x170) driven by an offscreen-browser + frame-diff streaming pipeline. Covers the material contract (fixed viewport, data-slot placeholders, __setSlot injection entry, background conventions), an embedded machine-readable manifest plus a JSON check report so downstream programs can scrape results, a self-contained checker (static A1-A19 + headless runtime B1-B7), the real local-API call map (8766 injection / 8765 USB handoff), the two delivery modes (local file with app-injected data, or an online page hosted on https/LAN that fetches the local API itself), the optional advanced raw-sensor channel (`advanced-request` + `__setAdvanced` + `POST /advanced`, opt-in only), and the full pitfall list. Use when asked to 生成/设计/排版 一块监控面板或仪表盘素材 for an embedded screen, 校验/自检 素材是否合规, review a panel HTML for contract, alignment or readability problems, 做一个托管到云端或局域网的在线面板, or build a library of panel styles. Do NOT use for previewing/rendering screenshots, for the streaming or delivery pipeline, or for general web pages.
+description: Generate and validate single-file HTML materials for small embedded RGB565 panels (320x240 / 320x170) driven by an offscreen-browser + frame-diff streaming pipeline. Covers the material contract (fixed viewport, data-slot placeholders, __setSlot injection entry, background conventions), an embedded machine-readable manifest plus a JSON check report so downstream programs can scrape results, a self-contained checker (static A1-A19 + headless runtime B1-B7), the real local-API call map (8766 injection / 8765 USB handoff), the two delivery modes (local file with app-injected data, or an online page hosted on https/LAN that fetches the local API itself), the optional advanced raw-sensor channel (`advanced-request` + `__setAdvanced` + `POST /advanced`, opt-in only), the optional FPS channel (`fps-request` + `__setFps` + `POST /fps`), and program-detection driven page switching (`GET /activity`, whitelist ids from `activity.json`). Materials that use these must first obtain the matching snapshot files (`fps-snapshot.json`, `activity.json`) instead of guessing ids or fields. Includes the full pitfall list. Use when asked to 生成/设计/排版 一块监控面板或仪表盘素材 for an embedded screen, 校验/自检 素材是否合规, review a panel HTML for contract, alignment or readability problems, 做一个托管到云端或局域网的在线面板, or build a library of panel styles. Do NOT use for previewing/rendering screenshots, for the streaming or delivery pipeline, or for general web pages.
 agent_created: true
 ---
 
@@ -25,7 +25,7 @@ see: references/capability.md
 **面板不用自己取数**，只要实现 `__setSlot` + 用**真名** `data-slot`（`cpu_load` / `gpu1_temp`…，
 见 `references/metrics.md`）。其中 `cpu_name` / `gpu1_name` 是**文本槽**（精简型号 `9700X` / `5070Ti`），
 直接当文字用；数值槽拿到的是**数字字符串**，由素材的 `data-fmt` / `data-suffix` 负责显示。
-刷新节奏：**指标数据 ~1Hz、外设电量 ~3s 一轮**；抓屏/下发按页面变化触发，
+刷新节奏：**指标数据 ~1Hz、外设电量 ~30s 一轮**（电量变化慢，有意低频）；抓屏/下发按页面变化触发，
 两档目标帧率（高刷 33ms≈30fps / 普通 100ms≈10fps），连续 3 帧没变化再降到 ~3fps。
 **真实调用关系（谁在调谁、每次拉什么、失败怎么办）** → `references/api_map.md`。
 
@@ -59,7 +59,7 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
   `parseFloat` 后当 0 会把「不知道」画成「没电了」。这和 `cpu_load` 的 `—` 是同一条约定。
 - **`_status` 是文本槽**（`充电中` / `放电中` / `休眠` / `重试中` / `被占用` / `未支持` / `未连接` / `—`）：
   不配 `data-fmt` / `data-warn` / `data-danger` / `data-suffix`；充电状态**按文本判等**，别从 `_pct` 反推。
-- **3 秒一轮、编号会变**：别做高频动效（没有新数据可跟）；插拔会让同类编号前移，只画第一个就用 `mouse1_*`。
+- **30 秒一轮、编号会变**：别做高频动效（没有新数据可跟）；插拔会让同类编号前移，只画第一个就用 `mouse1_*`。
 - **`_name` 是当前显示名**（v1.0.1 起 `customName → name → defaultName`）：外设页改过的名字会进素材槽；
   名字长度不固定，别假设长度。
 - **取不到 ≠ 清空**：单次请求失败会保留上一轮读数（不闪 `—`），只有设备真的从快照消失才把对应槽清成 `—`。
@@ -68,6 +68,29 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 不是系统电量 API —— 所以"有些设备就是读不到"是常态，画面上要能容下 `未支持` / `未连接` / `重试中` 这些状态。
 参考骨架见 `assets/verified_materials/p14_peri_dark.html`（深色）/ `p15_peri_light.html`（浅色）/
 `p16_peri_terminal.html`（终端风）。
+
+**可选扩展：FPS（`fps-request` + `__setFps`）**。只有明确要显示帧率时才接：
+在 `</body>` 前写 `<script type="application/json" id="fps-request">{"fields":[…]}</script>`，
+并实现 `window.__setFps = d => {…}`；上位机每秒 `POST /fps` 一次，值不变也回调。
+字段来自实际导出的 `fps-snapshot.json`（`GET /fps/snapshot`，89 项含窗口字段）；
+**开工前先拿到这份文件**，不要照示例猜。空值 / `null` 显示 `—`，不要当 0。
+只判断全屏只需窗口字段（`isFullscreen` 等），**不需要安装 PresentMon**。
+本地素材一个 HTML 内有多块独立区域时可用页面组（**仅本地注入**）：
+`const g = jiadianGroups.subscribe('id', { fps:['displayedFps'], onData(d){…}, onWindow(w){…} })`，
+返回 `{ setVisible(v), dispose() }`；`onData` 只收本组字段，`onWindow` 收窗口状态与变化（含 `seq` / `initial`），
+整页与各组每秒合并成一次请求，互不串字段。使用 FPS 的素材在列表名称旁显示三角形感叹号警告标志。
+
+**可选扩展：程序检测自动切页（`GET /activity`）**。名单由应用维护、素材只读状态：
+每秒读一次，返回 `isFullscreen / windowMode / confidence / processes / lists.<id>.{name,running,foreground}`。
+`running` 只统计**有窗口打开**的程序，托盘/无窗口进程不算；`null`（未开启或无法判断）与 `false`（未命中）
+必须分开处理。切页、防抖和优先级由素材实现，应用不注入该逻辑。
+**开工前先拿到 `activity.json`**，只用其中的 `lists[].id`；不得自造标识，也不提交程序名。
+可参考 `app/assets/自动切页演示/v1p/index.html`（320×170）。
+读取 `/activity` 的素材同样在列表名称旁显示警告标志。在线素材也能直接 `fetch` `GET /activity`（CORS 开放）；FPS 在线页面按 `POST /fps` 自己轮询，见
+`references/online_hosting.md`。
+
+**两种屏幕尺寸都要考虑**：一个主题可同时提供 `v1p/`（320×170）与 `v2/`（320×240）两个变体，
+各自单独声明尺寸、清单与版式，并分别用 `--size 320x170` / `--size 320x240` 过检。
 
 所以素材的目标不是"网页好看"，而是**在这条链路约束下好看且稳定**：视口锁死、数据可注入、
 每帧变化面积小、文字在低分辨率下真能看清。
@@ -111,6 +134,15 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 6. **要不要画外设电量（鼠标 / 键盘 / 耳机）？** —— 要画就点名要哪几类（`mouse*` / `kbd*` / `headset*`），
    并提醒对方「读不到时显示 `—` / `未支持`」这个状态在画面里必须留位置
    （本机到底认到哪些设备：`jiadian-monitor.exe --peripherals-dump`）。
+7. **要不要按程序或全屏自动切页？** —— 要就**先要 `activity.json`**（「设置 → 性能与数据源 → 程序检测」保存，
+   含各名单 `lists[].id` / `name`），只用里面的标识；同时问清「全屏 / 名单前台 / 仅后台有窗口 / 都没命中」
+   分别显示哪一页、要不要防抖。**没有文件就先让用户保存名单，不要编标识。**
+8. **要不要显示 FPS？** —— 要就**先要 `fps-snapshot.json`**（`GET /fps/snapshot` 或设置里的「导出 FPS JSON」），
+   从实际字段里挑；并确认用户已开启 FPS 并完成「下载并校验」。只判断全屏**不需要**采集器。
+   不需要就完全不写 `fps-request` / `__setFps`。
+
+> 以上三项（进阶 / 自动切页 / FPS）都是**可选扩展**，必须**逐项问**，用户说不要就不写对应代码块。
+> 需要时，**文件先于代码**：缺文件就先停在提问环节，不要用示例字段或自造名单标识开工。
 
 ### 背景底图：只有三种，必须让用户选
 
@@ -432,7 +464,7 @@ python scripts/check_material.py your.html --edge "C:\Program Files\...\msedge.e
 | 坑 | 原因 | 修法 |
 |---|---|---|
 | **`—` 被当 0 画** ⭐ | `_pct` 是字符串 `—`，`parseFloat('—')` 得 `NaN`，随手兜底成 0 就变成"0% 没电" | `__setSlot` 里**先判非数字**，非数字原样写 `—`、条宽置 0 但**不显示 0%**。与 `cpu_load` 同一条约定 |
-| **只画大百分比不画状态** | 电量 3 秒一轮、无线设备会睡；只给数字会让人以为那是实时值 | `_pct` 与 `_status` **成对显示**；`重试中` / `休眠` / `未支持` / `未连接` 都要留位置 |
+| **只画大百分比不画状态** | 电量 30 秒才更新一次、无线设备会睡；只给数字会让人以为那是实时值 | `_pct` 与 `_status` **成对显示**；`重试中` / `休眠` / `未支持` / `未连接` 都要留位置 |
 | **从电量数值反推充电** ⭐ | 充电时电量为占用值、且各品牌语义不同，反推必错 | 充电状态**只看 `_status === '充电中'`**；`_pct` 只当百分比 |
 | **按 `mouse1` 写死"这是哪只设备"** | 编号按快照顺序（品牌+型号排序），插拔会前移 | 只画一台就用 `mouse1_*`，但文案写"鼠标"而不是写死型号；型号要用 `_name` |
 | **给 `_name` 假定长度** | 型号名从 `VGN S99` 到 `Rapoo Gaming Device` 差 3 倍 | 给足宽度或省略号；不要靠"名字短"来算排版 |

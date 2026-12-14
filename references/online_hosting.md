@@ -76,6 +76,38 @@ app **不会**给在线页面注入取数脚本 —— 注入脚本是给 `file:
 | `GET /peripherals` | `{devices:[{category, supported, battery, online, charging, error, brand, model}, …]}` | 外设电量 |
 
 - `kind === 'text'` 的项用 `text`（字符串）；其余用 `value`（数字）+ `unit`。
+
+### 3.1b 可选扩展端点（在线页面同样可用）
+
+| 端点 | 用途 | 注意 |
+|---|---|---|
+| `GET /fps/schema` | 查 FPS 字段字典（89 项） | 任意来源可读；素材开工前先导出 `fps-snapshot.json` |
+| `POST /fps` | body `{fields:[…]}`，每秒取帧率 | 只允许本机页面或**当前激活素材的来源**；空值显示 `—`。在线页面自己用 `setTimeout` 1 秒一轮，不要依赖注入 |
+| `GET /activity` | 程序检测状态（全屏 + 名单运行/前台） | CORS 开放，所有来源可读；只读，`POST` 返回 405 |
+| `POST /advanced` | 进阶原始传感器（body 为 `advanced-request`） | 在线页面自己声明、自己轮询；不经过 `__setAdvanced` |
+| `GET /fps/window` / `POST /fps/window` | 窗口状态与变化游标（`{since}`） | 在线页面若只需全屏状态可用它，不必读取完整 FPS |
+
+```js
+// 在线页面自取 FPS（每秒一轮；fields 来自 fps-snapshot.json）
+const fields = ["displayedFps", "presentedFps", "MsBetweenPresents"];
+async function tick() {
+  try {
+    const r = await fetch("http://127.0.0.1:8766/fps", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fields }),
+    });
+    if (r.ok) {
+      const d = await r.json();          // 未开启扩展时不会返回 200 数据，保持 —
+      if (d && !d.error) renderFps(d);
+    }
+  } catch (_) { /* 网络失败保留上一帧，不闪 0 */ }
+  setTimeout(tick, 1000);
+}
+tick();
+```
+
+> `window.jiadianGroups` 与 `fps-request` 自动轮询**只对本地素材注入**；在线页面请按上表自己取数。
+> FPS 与程序检测都是可选扩展：用户不需要就不写对应代码；需要时必须先拿到 `fps-snapshot.json` / `activity.json`。
 - 槽名必须从 `references/metrics.md` 的字典里选，**写 `data-slot` 只能从这里选**。
 - 外设槽名规则：`mouse1_pct` / `mouse1_name` / `mouse1_status`，键盘 `kbd1_*`、耳机 `headset1_*`、
   手柄 `gamepad1_*`、其余 `peri1_*`，另有 `peri_count`。编号按快照顺序，插拔会前移。
@@ -141,7 +173,7 @@ var BASE = 'http://127.0.0.1:' + port;
 - **数值槽传字符串**（`String(m.value)`），文本槽传 `text`。
 - **失败一律 `—`，绝不喂 0** —— `0%` 是"空载"，`—` 才是"不知道"。
 - 单请求 4s 超时，且**上一轮结束后**再调度下一轮，避免堆积与旧响应覆盖。
-- 外设是 3 秒一轮的慢通道，偶发超时**不要清屏**，保持上一轮读数。
+- 外设是 30 秒一轮的慢通道，偶发超时**不要清屏**，保持上一轮读数。
 
 ---
 

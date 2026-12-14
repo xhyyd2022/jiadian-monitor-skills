@@ -21,7 +21,7 @@ see: references/project.md, references/metrics.md, references/contract.md
 ```
 LHS 共享内存（LibreHardwareService）──┐
 Win32：GetIfTable2 / 逻辑盘 / 开机时长 ─┤→ Rust 采集（metrics / source_lhws）→ GET /metrics ┐
-HID 外设轮询（3s 一轮）──────────────┘                                                │
+HID 外设轮询（30s 一轮）─────────────┘                                                │
                                                                                     ▼
                                                     本机 HTTP API 127.0.0.1:8766（JSON，只读）
                                                      GET /units   ← 单位设置（前端改、注入脚本拉）
@@ -49,7 +49,7 @@ HID 外设轮询（3s 一轮）──────────────┘    
 - 8766 **没有静态文件能力**：`/assets/...` 路由不存在（截至 2026-11-07），面板不能改走
   `http://127.0.0.1:8766/assets/...`。
 
-## 2. 8766 端点实况（本机 v0.9.1 实测）
+## 2. 8766 端点实况（本机 v1.1.0 实测）
 
 所有响应带 `Access-Control-Allow-Origin: *`；服务只监听回环（`127.0.0.1` / `[::1]`，`localhost` 亦可），
 不做鉴权；每次都 `Connection: close`。`OPTIONS` → `204`；未知路径 → `404 text/plain "not found"`。
@@ -65,11 +65,17 @@ HID 外设轮询（3s 一轮）──────────────┘    
 | GET | `/devices` | JSON 数组 | 每项 `{connected, width, height, serial, variant, path}`；本地 WinUSB 枚举 + 8765 富化，未连接设备给空字段 |
 | GET | `/link` | JSON | `{"open":true,"ready":true,"serial":"…"}`（USB 是否已接管） |
 | GET | `/themes` | JSON 数组 | `[{name, page, variants:[{tag, page, width, height}]}]`；`page` 相对 `assets/`（如 `圆环仪表盘/v2/index.html`）。**存在只有 `v2` 变体的主题**（如「紫绿初号机监控台」） |
-| GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dir, dirLabel, pollMs, updatedMs, devices[], blocked[], errors[]}`。`devices[i]` 字段见 §3.3；`blocked[]` 是被屏蔽的键（`设备名` 同族 / `设备名@短指纹` 单台），被屏蔽设备已从 `devices[]` 移除 |
+| GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dirLabel, pollMs, updatedMs, devices[], blocked[], errors[]}`（不含本机绝对路径）。`devices[i]` 字段见 §3.3；`blocked[]` 是被屏蔽的键（`设备名` 同族 / `设备名@短指纹` 单台），被屏蔽设备已从 `devices[]` 移除 |
 | GET | `/advanced` | JSON | 全量原始传感器：`{meta, help, sensors[]}`；`sensors[i] = {hardware_type, hardware_name, sensor_type, name, identifier, value}`。**不是标准槽位**，给排查/导出用 |
 | GET | `/advanced/schema` | JSON | 当前机器的 `hardware_types / sensor_types / identifiers / sensor_count`，用于填 `advanced-request` |
 | POST | `/advanced` | JSON | body = `advanced-request`；按 `enabled/all/hardware_types/sensor_types/identifiers` 过滤后返回同结构；`identifiers` 非空时优先、忽略类型条件 |
-| POST | `/peripherals/refresh` | text | `refreshing`——立即重读协议 JSON 并轮询一轮，不等 3s |
+| GET | `/fps/schema` | JSON | FPS 字段字典 **89 项**：83 个 CSV 原始列并集 + 2 个帧率指标 + 4 个窗口字段；只查字典，不启动采集 |
+| POST | `/fps` | JSON | body `{fields:["displayedFps",…], panel?}`；1–128 个 schema 内字段，返回同名字段；每秒一次（值不变也回调）。只允许本机 / 已申报的素材来源 |
+| GET | `/fps/snapshot` | JSON | 全字段一次性快照，最多等首帧 5 秒；并发忙时 `429 {"error":"snapshot busy"}`；素材开工前应导出此文件 |
+| GET | `/fps/window` | JSON | 当前前台窗口状态与变化游标 |
+| POST | `/fps/window` | JSON | body `{since?, panel?}`；读取游标之后的窗口变化 |
+| GET | `/activity` | JSON | 程序检测只读状态：`{enabled, fullscreenEnabled, isFullscreen, windowMode, confidence, processes, lists}`；`lists.<id> = {name, running, foreground}`，`running` 只统计有窗口打开的程序；`null` = 未开启/无法判断；**POST 返回 405** |
+| POST | `/peripherals/refresh` | text | `refreshing`——立即重读协议 TOML 并轮询一轮 |
 | POST（GET 也兼容） | `/app/show` | text | `ok`——唤起主窗口 |
 | POST（GET 也兼容） | `/app/quit` | text | `quitting`——归还设备后退出 |
 
@@ -79,6 +85,10 @@ HID 外设轮询（3s 一轮）──────────────┘    
   面板会「有画面但数字不动」。素材里把 8766 当固定端口没问题，因为它就是固定设计（不可换）。
 - 基址不一定写死 `127.0.0.1`：注入脚本用「实际绑上的回环地址」拼 URL（IPv4 或 `[::1]`）。
 - `/metrics`、`/units`、`/peripherals` 是普通素材会感知的三个端点；`/advanced*` 是**可选**的原始传感器通道，只有写了 `advanced-request` 且实现 `__setAdvanced` 才会被注入脚本主动 POST。
+- `/fps*` 是**独立**的可选帧率通道：只有写了 `fps-request` 且实现 `__setFps` 才会每秒 `POST /fps`；
+  未开启扩展或未安装 PresentMon 时不会回调，页面要能停在 `—`。仅全屏字段不需要采集器。
+- `/activity` 是**只读**状态接口，注入脚本**不**读取它；需要自动切页的素材自己每秒 `fetch` 一次。
+  名单标识只能取自 `activity.json` 的 `lists[].id`，素材不提交程序名。
 
 ## 3. 注入脚本：素材实际拿到数据的唯一途径
 
@@ -116,7 +126,7 @@ HID 外设轮询（3s 一轮）──────────────┘    
      就从 `devices[]` 移除（`blocked[]` 仍列出来供界面恢复），素材侧自然看不到；插拔不受影响。
    - `peri_count` = 本轮 `devices.length`（认到几台，不是「几台有电」）。
    - **请求失败（null）时整轮跳过**，保留上一轮外设槽；只有设备从快照消失才把对应槽喂回 `—`。
-   - 外设数据本身是后台 **3 秒一轮**（`/peripherals` 的 `pollMs`），注入脚本每秒拉的是同一份快照。
+   - 外设数据本身是后台 **30 秒一轮**（`/peripherals` 的 `pollMs`；电量变化很慢，这是有意的最低间隔），注入脚本每秒拉的是同一份快照。
 
 ## 4. 面板加载与「检查闸门」的差别
 
@@ -204,7 +214,7 @@ curl -s http://127.0.0.1:9333/json/list
    （**在线素材相反**：必须自己 `fetch`，见 §4.1 与 `references/online_hosting.md`）
 2. **本地素材**不解析 `location.search` 里的 `__api`，也不假设回环一定是 `127.0.0.1`。
    （**在线素材必须**解析 `__api` —— 端口会变，且上位机会重写这个参数）
-3. 数据节奏是「指标 ~1s、外设 ~3s」；不要做需要每帧新数据的高频动效。
+3. 数据节奏是「指标 ~1s、外设 ~30s」；不要做需要每帧新数据的高频动效。
 4. 读不到时按 `—` 设计（`cpu_load` 及 P/E 核、外设 `_pct`），**绝不把未知当 0**。
 5. 文本槽（`cpu_name` / `gpu1_name` / `<类别><n>_name` / `_status`）不要配数值属性。
 6. 不新增数据通道、不引用未在 `references/metrics.md` 出现的槽名。

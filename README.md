@@ -11,6 +11,8 @@
 - 检查数据槽、单位、文字可读性、变化面积
 - 生成深色 / 浅色 / 终端风等风格库
 - 本地素材与在线托管素材两种交付形态
+- 可选扩展：FPS 帧率（fps-request + __setFps）、程序检测自动切页（GET /activity）、进阶原始传感器
+  （使用扩展前请先提供 fps-snapshot.json / activity.json / 进阶快照文件）
 
 ## 安装
 
