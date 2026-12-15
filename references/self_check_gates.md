@@ -126,6 +126,7 @@ python scripts/screenshot.py --url https://x/p.html       # 在线页面
 python scripts/check_material.py --all                 # 全部（推荐）
 python scripts/check_material.py your.html             # 单个
 python scripts/check_material.py your.html --no-render # 只静态（更快，不启浏览器）
+python scripts/check_material.py your.html --param state=fps # 多状态素材逐态校验（配合 ?state=）
 python scripts/check_material.py --all --json          # 机器可读报告（下游程序抓这个）
 python scripts/check_material.py page.html --mode online # 在线素材（多查 A16–A19，B 层降级）
 ```
@@ -150,3 +151,15 @@ python scripts/check_material.py page.html --mode online # 在线素材（多查
 | **FAIL** | 命中任一硬性项（契约缺失 / 注入抛错 / 越界 / 重叠 / 对比度 <4.5:1 / 残留占位符） | 就地修复 → **重跑整份清单**；连续 2 次仍失败就**停下来问人**，不要靠"放宽阈值"让它变绿 |
 
 > **禁止为了让结果变绿而放宽判据。** 判据是踩过坑之后定的，放宽等于把坑埋回去。
+
+---
+
+## 多状态与切换复查（1.1.1 起，强制）
+
+- 每个运行状态单独过检：`check_material.py 文件 --size 320x170|320x240 --param state=<名称>`，
+  并逐态截图；不能用默认态的 PASS 代替第二模式。
+- 强制状态必须同步生效，不能等 `DOMContentLoaded`；隐藏态 `display:none`，状态类名不要与容器类重名。
+- **切换素材之后**：换主题/换尺寸变体后重新跑该素材全部状态检查与截图；确认上一素材的注入值、
+  条宽、环形占比、类名和标签不残留。
+- **切换状态之后**：`daily→fps→daily`、`desk→game→desk` 往返幂等；日常态停止申请 FPS，
+  强制态示例值只用于校验，真实数据回调后不得残留；每步重新检查越界、重叠、对比度与文字颜色。

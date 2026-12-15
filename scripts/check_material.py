@@ -566,7 +566,7 @@ SELFTEST_JS = r"""
 """
 
 
-def runtime_check(path: str, edge: str, timeout=60, want=(320, 240)):
+def runtime_check(path: str, edge: str, timeout=60, want=(320, 240), params: str = ''):
     res = {'fail': [], 'warn': [], 'info': []}
     html = open(path, encoding='utf-8').read()
     tmpdir = tempfile.mkdtemp(prefix='chkm_')
@@ -579,7 +579,7 @@ def runtime_check(path: str, edge: str, timeout=60, want=(320, 240)):
         cmd = [edge, '--headless=new', '--disable-gpu', '--no-first-run',
                '--no-default-browser-check', '--disable-extensions',
                '--user-data-dir=' + prof, '--virtual-time-budget=2000',
-               '--dump-dom', pathlib.Path(tmp_html).as_uri()]
+               '--dump-dom', pathlib.Path(tmp_html).as_uri() + (('?' + params) if params else '')]
         try:
             r = subprocess.run(cmd, capture_output=True, text=True,
                                encoding='utf-8', errors='replace', timeout=timeout)
@@ -610,13 +610,13 @@ def runtime_check(path: str, edge: str, timeout=60, want=(320, 240)):
 
 # ----------------------------------------------------------------- 主流程
 
-def run_one(path: str, edge, want, do_render):
+def run_one(path: str, edge, want, do_render, params: str = ''):
     s = static_check(path, want)
     out = {'file': s['file'], 'fail': list(s['fail']), 'warn': list(s['warn']),
            'info': list(s['info'])}
     if do_render:
         try:
-            r = runtime_check(path, edge, want=want)
+            r = runtime_check(path, edge, want=want, params=params)
             out['fail'] += r['fail']
             out['warn'] += r['warn']
             out['info'] += r['info']
@@ -633,6 +633,7 @@ def main(argv=None):
     ap.add_argument('--no-render', action='store_true', help='只做静态检查（不启浏览器）')
     ap.add_argument('--edge', default=None, help='Edge/Chrome 路径')
     ap.add_argument('--quiet', action='store_true', help='只打印失败项')
+    ap.add_argument('--param', default='', help='追加 URL 参数（如 state=fps）；用于强制校验多模式素材的每个状态')
     a = ap.parse_args(argv)
 
     want = tuple(int(x) for x in a.size.lower().split('x'))
@@ -656,7 +657,7 @@ def main(argv=None):
             print(f'!! 文件不存在：{p}')
             nfail += 1
             continue
-        r = run_one(p, edge, want, not a.no_render)
+        r = run_one(p, edge, want, not a.no_render, a.param)
         bad = len(r['fail'])
         mark = 'PASS' if bad == 0 else 'FAIL'
         if bad:
@@ -903,10 +904,10 @@ def _unescape(s):
              .replace('&quot;', '"').replace('&#39;', "'").replace('&amp;', '&'))
 
 
-def runtime_check(path, edge, timeout=60, want=DEFAULT_SIZE):
+def runtime_check(path, edge, timeout=60, want=DEFAULT_SIZE, params=''):
     w, h = int(want[0]), int(want[1])
     globals()['SELFTEST_JS'] = _sized_selftest(w, h)   # 基础实现按全局名取模板
-    r = _base_runtime_check(path, edge, timeout=timeout, want=want)
+    r = _base_runtime_check(path, edge, timeout=timeout, want=want, params=params)
     for k in ('fail', 'warn', 'info'):
         r[k] = [_unescape(s) for s in r[k]]
         if (w, h) != (320, 240):                       # 文案里的示例尺寸也换成真实画布
@@ -1098,8 +1099,8 @@ def _downgrade_online_b(res):
     res['fail'] = keep
 
 
-def run_one(path, edge, want, do_render):
-    r = _base_run_one(path, edge, want, do_render)
+def run_one(path, edge, want, do_render, params=''):
+    r = _base_run_one(path, edge, want, do_render, params)
     r['path'] = os.path.abspath(path)
     if _MODE == 'online':
         _downgrade_online_b(r)

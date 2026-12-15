@@ -79,6 +79,15 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 `const g = jiadianGroups.subscribe('id', { fps:['displayedFps'], onData(d){…}, onWindow(w){…} })`，
 返回 `{ setVisible(v), dispose() }`；`onData` 只收本组字段，`onWindow` 收窗口状态与变化（含 `seq` / `initial`），
 整页与各组每秒合并成一次请求，互不串字段。使用 FPS 的素材在列表名称旁显示三角形感叹号警告标志。
+`/fps` 实际观察的窗口按程序名单优先，**窗口化程序同样可取帧率**：
+- 目标窗口 = 程序名单里的窗口（不直接跟随任意前台窗口）；同时打开多个名单窗口时
+  **先识别到的（名单顺序）为准**；若其中任一名单窗口处于全屏，则以全屏窗口为准。
+- 这里是**两个不同用途的全屏判断**：选目标用的全屏只是内部优先级辅助，不对外输出；
+  `/activity` 的 `isFullscreen / windowMode` 才是对外输出的真实全屏状态（看前台窗口）。
+  两者共用 `fps_window` 的几何规则代码，但一个只服务优先级、一个输出状态，不要混为一个字段。
+- 多进程窗口化程序（浏览器 / Electron / WebView2）：窗口属于主进程、帧由 GPU 子进程提交；
+  采集器需合并目标窗口进程及其子进程的提交，再归到目标窗口；只按窗口 PID 匹配会读不到帧率。
+  名单未启用或没有对应窗口时才回落到前台窗口。
 
 **可选扩展：程序检测自动切页（`GET /activity`）**。名单由应用维护、素材只读状态：
 每秒读一次，返回 `isFullscreen / windowMode / confidence / processes / lists.<id>.{name,running,foreground}`。
@@ -88,6 +97,16 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 可参考 `app/assets/自动切页演示/v1p/index.html`（320×170）。
 读取 `/activity` 的素材同样在列表名称旁显示警告标志。在线素材也能直接 `fetch` `GET /activity`（CORS 开放）；FPS 在线页面按 `POST /fps` 自己轮询，见
 `references/online_hosting.md`。
+
+**多状态素材必须逐态校验并在切换后复查**（详见 `references/contract.md` C13 与
+`references/self_check_gates.md`）：
+- 凡有运行时切换（日常/帧率、桌面/游戏/后台等）的素材，每个状态都要能用 `?state=<名称>`
+  在 `file://` 下强制进入，且**同步生效、不等 `DOMContentLoaded`**；只验默认态视为未完成。
+- 逐态跑 `check_material.py 文件 --size 320x170|320x240 --param state=<名称>` 并出截图；
+  隐藏态用 `display:none`，状态类名不要与页面容器同名（如 `.fps`），副卡/环形内文字必须显式设颜色。
+- **切换素材 / 切换状态后还要复查**：重新核对尺寸变体、默认状态、上一素材/上一状态的文字、条宽、
+  计时器、类名和注入声明是否残留；确认日常态不申请 FPS、切回默认态后示例值不残留；
+  切换回来要幂等（daily→fps→daily 与原校验一致），最后再跑一次对应状态校验与截图。
 
 **两种屏幕尺寸都要考虑**：一个主题可同时提供 `v1p/`（320×170）与 `v2/`（320×240）两个变体，
 各自单独声明尺寸、清单与版式，并分别用 `--size 320x170` / `--size 320x240` 过检。

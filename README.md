@@ -11,8 +11,10 @@
 - 检查数据槽、单位、文字可读性、变化面积
 - 生成深色 / 浅色 / 终端风等风格库
 - 本地素材与在线托管素材两种交付形态
-- 可选扩展：FPS 帧率（fps-request + __setFps）、程序检测自动切页（GET /activity）、进阶原始传感器
+- 可选扩展：FPS 帧率（fps-request + __setFps、窗口化/多进程、名单窗口优先级）、程序检测自动切页（GET /activity）、进阶原始传感器
   （使用扩展前请先提供 fps-snapshot.json / activity.json / 进阶快照文件）
+- 多状态素材校验：每个模式用 `?state=<名称>` 强制进入并逐态过检截图；切换素材/状态后复查并保证往返幂等
+- 自检工具支持 `check_material.py --param state=<名称>`，并区分内部优先级全屏与 `/activity` 对外全屏状态
 
 ## 安装
 

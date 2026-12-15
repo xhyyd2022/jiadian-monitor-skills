@@ -224,9 +224,9 @@ jiadian-monitor.exe --peripherals-dump    # 打印 /peripherals 的同一份 JSO
 - 多实例按需取编号（`disk1_pct`、`disk2_pct`…），编号从 1 起、连续。
 - **没有的指标**（每核占用、电压、SMART 等）本版**不提供**，不要引用。
   P/E 核是**分组**占用率（`cpu_load_p` / `cpu_load_e`），条件出现，不是逐核数据。
-- **FPS 与程序检测不在本表**：它们是 1.1.0 起的独立可选通道，不走 `data-slot`。
+- **FPS 与程序检测不在本表**：它们是 1.1.1 起的独立可选通道，不走 `data-slot`。
   - FPS：`fps-request` + `__setFps`，字段用 `GET /fps/schema` / `GET /fps/snapshot` 查（89 项，含窗口字段）；
   - 程序检测：素材自己读 `GET /activity`，名单标识来自 `activity.json` 的 `lists[].id`。
   两者的用法与“必须先拿到文件”的要求见 `SKILL.md` 对应章节。
-- 本表与 **v1.1.0** 实测对齐（2026-12-14 核对）；`--dump-metrics` 仍是最终依据，
+- 本表与 **v1.1.1** 实测对齐（2026-12-14 核对）；`--dump-metrics` 仍是最终依据，
   本机实例数决定实际编号（磁盘 / 网卡 / 风扇最多按实际数量展开）。
