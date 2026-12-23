@@ -132,8 +132,8 @@ python scripts/check_material.py <坏素材>.html --no-render                   
 > **2026-11-07 增量**：新增 `references/api_map.md`（纯文档，只登记本地 HTTP 端点与调用关系，不含可执行代码）
 > 与 `sync_base.py` 的 stdout 护栏（不新增外部动作 / 网络 / 子进程），结论不变（P2）。
 
-**范围**：技能目录下全部文件（1 个 SKILL.md、4 个 Python 脚本、7 篇 reference、1 个提示词、
-1 个素材库 README、16 个 HTML 素材）。
+**范围**（2026-10-12 审计快照）：当时技能目录下为 1 个 SKILL.md、4 个 Python 脚本、7 篇 reference、1 个提示词、
+1 个素材库 README、16 个 HTML 素材。（当前已扩至 **5 个 Python 脚本、10 篇 reference**，新增了 `scripts/screenshot.py`、`references/api_map.md`、`references/metrics.md`、`references/online_hosting.md`。）
 
 | 模式 | 命中 | 结论 |
 |---|---|---|

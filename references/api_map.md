@@ -12,8 +12,8 @@ see: references/project.md, references/metrics.md, references/contract.md
 > 本文回答一个问题：**素材在真机上运行时，到底有哪些东西在调 API、调了什么、什么时候调。**
 > 数据槽字典 → `references/metrics.md`；契约 → `references/contract.md`；项目链路 → `references/project.md`。
 >
-> **核对时间：2026-11-07**，对照 `app/`（jiadian-monitor **v0.9.1**）源码 + 本机运行实例实测
-> （`GET http://127.0.0.1:8766/*`、`POST http://127.0.0.1:8765/usb/status`、CDP `9333/json/list`）。
+> **核对时间：2026-12-23**，对照 `app/`（jiadian-monitor **v1.1.4**）源码核对
+> （`api.rs`、`pipeline.rs`、`fps.rs`、`fps_groups.js`、`fps_window.rs`、`activity.rs`、`advanced.rs`、`settings.rs`、`assets.rs`、`peripherals/poller.rs`、`handoff.rs`）。
 > 源码行号会漂，引用只保证「曾经在这些位置」；以行为描述为准。
 
 ## 1. 总览：谁在调谁
@@ -49,32 +49,32 @@ HID 外设轮询（30s 一轮）─────────────┘      
 - 8766 **没有静态文件能力**：`/assets/...` 路由不存在（截至 2026-11-07），面板不能改走
   `http://127.0.0.1:8766/assets/...`。
 
-## 2. 8766 端点实况（本机 v1.1.1 实测）
+## 2. 8766 端点实况（本机 v1.1.4 实测）
 
 所有响应带 `Access-Control-Allow-Origin: *`；服务只监听回环（`127.0.0.1` / `[::1]`，`localhost` 亦可），
 不做鉴权；每次都 `Connection: close`。`OPTIONS` → `204`；未知路径 → `404 text/plain "not found"`。
 
 | 方法 | 路径 | 返回 | 形状 / 要点 |
 |---|---|---|---|
-| GET | `/` | JSON | 自描述索引：`{name, version, note, base, endpoints[]}` |
-| GET | `/version` | JSON | `{"version":"0.9.1"}`（等于程序版本） |
+| GET | `/` | JSON | 自描述索引：`{name, version, note, base, fps[], activity[], endpoints[]}`（`/fps*` 与 `/activity` 在顶层独立数组，**不在** `endpoints[]`） |
+| GET | `/version` | JSON | `{"version":"1.1.4"}`（等于 `CARGO_PKG_VERSION`） |
 | GET | `/health` | text | `ok`（2 字节） |
-| GET | `/metrics` | JSON 数组 | 每项 `{key, group, label, value, unit, text, source, kind}`；`kind` = `number` / `text`；读不到 `value=null`。索引里写「二十多项基础指标（v1.0.1 起每块 GPU 多 1 条功耗）」，**数组长度随本机实例数展开**（本机实测 42 条：3 块盘、2 块网卡、4 路风扇…） |
+| GET | `/metrics` | JSON 数组 | 每项 `{key, group, label, value, unit, text, source, kind}`；`kind` = `number` / `text`；读不到 `value=null`。索引里写「23 项基础指标（规范单位）」，**数组长度随本机实例数展开**（如本机实测 42 条：多块盘、多块网卡、多路风扇…） |
 | GET | `/units` | JSON | `{"mode":"auto"| "manual", "units":{族:单位}}`；族固定四类：`capacity` / `rate` / `temperature` / `duration`，空串 = 跟随素材 |
-| GET | `/settings` | JSON | 全部设置（camelCase）：`silentStart/highFps/hybridCompat/logging/logLevel/theme/closeToTray/devtools/unitMode/unitCapacity/unitRate/unitTemp/unitDuration/peripheralNames`。**没有 `[proxy]`**（见 §6） |
+| GET | `/settings` | JSON | 全部设置（camelCase）：`silentStart/logging/logLevel/highFps/fpsEnabled/fpsAdmin/hybridCompat/theme/closeToTray/devtools/blockedPeripherals/unitMode/unitCapacity/unitRate/unitTemp/unitDuration/peripheralNames/appearanceBg/appearanceAccent/appearanceOpacity`。**没有 `[proxy]`**（见 §6） |
 | GET | `/devices` | JSON 数组 | 每项 `{connected, width, height, serial, variant, path}`；本地 WinUSB 枚举 + 8765 富化，未连接设备给空字段 |
 | GET | `/link` | JSON | `{"open":true,"ready":true,"serial":"…"}`（USB 是否已接管） |
 | GET | `/themes` | JSON 数组 | `[{name, page, variants:[{tag, page, width, height}]}]`；`page` 相对 `assets/`（如 `圆环仪表盘/v2/index.html`）。**存在只有 `v2` 变体的主题**（如「紫绿初号机监控台」） |
 | GET | `/peripherals` | JSON | 后台轮询的**快照**：`{ok, exeName, dirLabel, pollMs, updatedMs, devices[], blocked[], errors[]}`（不含本机绝对路径）。`devices[i]` 字段见 §3.3；`blocked[]` 是被屏蔽的键（`设备名` 同族 / `设备名@短指纹` 单台），被屏蔽设备已从 `devices[]` 移除 |
 | GET | `/advanced` | JSON | 全量原始传感器：`{meta, help, sensors[]}`；`sensors[i] = {hardware_type, hardware_name, sensor_type, name, identifier, value}`。**不是标准槽位**，给排查/导出用 |
 | GET | `/advanced/schema` | JSON | 当前机器的 `hardware_types / sensor_types / identifiers / sensor_count`，用于填 `advanced-request` |
-| POST | `/advanced` | JSON | body = `advanced-request`；按 `enabled/all/hardware_types/sensor_types/identifiers` 过滤后返回同结构；`identifiers` 非空时优先、忽略类型条件 |
-| GET | `/fps/schema` | JSON | FPS 字段字典 **89 项**：83 个 CSV 原始列并集 + 2 个帧率指标 + 4 个窗口字段；只查字典，不启动采集 |
-| POST | `/fps` | JSON | body `{fields:["displayedFps",…], panel?}`；1–128 个 schema 内字段，返回同名字段；每秒一次（值不变也回调）。只允许本机 / 已申报的素材来源 |
-| GET | `/fps/snapshot` | JSON | 全字段一次性快照，最多等首帧 5 秒；并发忙时 `429 {"error":"snapshot busy"}`；素材开工前应导出此文件 |
-| GET | `/fps/window` | JSON | 当前前台窗口状态与变化游标 |
-| POST | `/fps/window` | JSON | body `{since?, panel?}`；读取游标之后的窗口变化 |
-| GET | `/activity` | JSON | 程序检测只读状态：`{enabled, fullscreenEnabled, isFullscreen, windowMode, confidence, processes, lists}`；`lists.<id> = {name, running, foreground}`，`running` 只统计有窗口打开的程序；`null` = 未开启/无法判断；**POST 返回 405** |
+| POST | `/advanced` | JSON | body = `advanced-request`（缺省字段允许、未知字段忽略）；`identifiers` 非空时只按精确 ID 匹配（忽略类型条件）；否则 `all=true` 全返；否则 `hardware_types` 与 `sensor_types` 按 **OR（并集）**、大小写不敏感匹配 |
+| GET | `/fps/schema` | JSON | FPS 字段字典 **89 项**：83 个 CSV 原始列并集 + 2 个帧率指标 + 4 个窗口字段；**任意来源可读**，不启动采集 |
+| POST | `/fps` | JSON | body `{fields:["presentedFps",…], panel?}`（`deny_unknown_fields`）；1–128 个 schema 内字段，返回同名字段；每秒一次。**仅允许本机（无 Origin / `Origin: null`）或当前激活渲染会话对应的来源**，否则 `403 {"error":"inactive origin"}`；`panel` 非活跃返回 `200 {"paused":true}` |
+| GET | `/fps/snapshot` | JSON | 全字段一次性快照，最多等首帧 5 秒；并发忙时 `429 {"error":"snapshot busy"}`；**同样受 `fps_allowed(origin)` 限制**（非授权来源 `403`）；素材开工前应导出此文件 |
+| GET | `/fps/window` | JSON | 当前目标窗口状态与变化游标；受 `fps_allowed(origin)` 限制（非授权来源 `403`） |
+| POST | `/fps/window` | JSON | body `{since?, panel?}`（`deny_unknown_fields`）；读取游标之后的窗口变化；非活跃 `panel` 返回 `200 {"paused":true}`，非授权来源 `403` |
+| GET / HEAD | `/activity` | JSON | 程序检测只读状态：`{enabled, fullscreenEnabled, isFullscreen, windowMode, confidence, processes, lists}`；`windowMode` ∈ `windowed / borderless / exclusive / fullscreen_unknown / unknown`；`fullscreenEnabled=false` 时前三项均为 `null`；`processes` 为 bool（`false` = 快照失败，此时 `lists.<id>.running` 与 `foreground` 为 `null`）；`running` 只统计有窗口打开的程序；**其它方法返回 405** |
 | POST | `/peripherals/refresh` | text | `refreshing`——立即重读协议 TOML 并轮询一轮 |
 | POST（GET 也兼容） | `/app/show` | text | `ok`——唤起主窗口 |
 | POST（GET 也兼容） | `/app/quit` | text | `quitting`——归还设备后退出 |
@@ -114,8 +114,10 @@ HID 外设轮询（30s 一轮）─────────────┘      
    - 单位：扫 `[data-unit]` 得到「素材要的单位」；`/units` 为 `manual` 时按族覆盖素材声明；
      换算结果按目标单位取合适位数（`DEC` 表）。手动模式还会把新单位写回元素的 `data-suffix`，
      切回 `auto` 时还原素材原始后缀。
-   - CPU 特殊槽：`cpu_load` / `cpu_load_p` / `cpu_load_e` 缺失或非有限值时统一喂 `—`（不喂 0）。
+   - CPU 特殊槽：启动时以及 `cpu_load` / `cpu_load_p` / `cpu_load_e` 缺失、为 `null` 或非有限值时统一喂 `—`（不喂 0）；
+   - **非 CPU 数值槽**：`value === null` 或 `undefined` 时直接跳过（保持上一轮值，不喂 `—`）。
    - `/metrics` 请求失败：CPU 三槽清成 `—`，**其余槽保持上一轮值**（不整屏闪空）。
+   - **回环自愈**：`request()` / `post()` 单次失败后会自动在 `127.0.0.1` ↔ `[::1]` 之间切换重试一次。
 6. **外设通道**（`applyPeri`，`pipeline.rs:508-543`）：
    - 类别前缀：`Mouse→mouse`、`Keyboard→kbd`、`Headset|Earbuds→headset`、`Gamepad→gamepad`、
      `Dongle→dongle`、其他→`peri`；**同类别内从 1 编号**（按快照顺序）。
@@ -158,7 +160,7 @@ HID 外设轮询（30s 一轮）─────────────┘      
 
 - **`?__api` 会被上位机重写**：加载在线页面时先摘掉 URL 里已有的 `__api=`，再追加当前实际端口 ——
   所以页面里写死的旧端口不会生效，只能读参数。
-- **端口不是恒定 8766**：8766 被占用时上位机会重试到 10013 等端口，页面必须读参数。
+- **端口目前固定为 `8766`**：`8766` 被占用或落在 Windows 保留段（日志里的 `os error 10013` / `WSAEACCES` 是**错误码**，不是备用端口）时，上位机会每 5 秒重试绑定 `8766`（WinNAT 修复期间 200ms 重试），**不会切换到 10013 端口**。页面仍应读 `?__api`（缺省 `'8766'`），兼容上位机重写参数或日后改端口。
 - **在线页面不能调控制接口**：`/app/show`、`/app/quit` 只放行无 Origin / `Origin: null`，在线页面调用一律 403。
   数据接口（`/metrics` `/units` `/peripherals`）是 `Access-Control-Allow-Origin: *`，可跨源取。
 

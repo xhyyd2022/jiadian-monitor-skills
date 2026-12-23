@@ -182,7 +182,7 @@ assert rep['fail'] == 0, rep
 
 **一句话**：抓素材看 `#material-manifest`，抓结论看 `--json` 的 `schema` + `fail`。
 
-### 已知的真实下游（v0.9.1 实测）
+### 已知的真实下游（v1.1.4 核对）
 
 - 上位机 `app/src-tauri/src/assets.rs` 在扫描主题时会**先**从 CSS 里推断画布尺寸，
   **推断不到才回退**到清单里的 `"size": [W, H]`（只认这个字段，不读 `slots`）。

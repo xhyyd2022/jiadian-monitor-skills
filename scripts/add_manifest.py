@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import glob
 import os
+import pathlib
 import re
 import sys
 
@@ -41,8 +42,9 @@ BODY_END_RE = re.compile(r'(\s*</body>)', re.I)
 
 def apply_one(path: str, want=DEFAULT_SIZE) -> str:
     """回填 / 刷新一份素材，返回 'added' | 'refreshed'。"""
-    html = open(path, encoding='utf-8').read()
-    block = manifest_block(build_manifest(path, want))
+    p = pathlib.Path(path)
+    html = p.read_text(encoding='utf-8')
+    block = manifest_block(build_manifest(path, want, html=html))
 
     if MANIFEST_RE.search(html):
         new = MANIFEST_RE.sub(lambda _m: block, html, count=1)
@@ -55,7 +57,7 @@ def apply_one(path: str, want=DEFAULT_SIZE) -> str:
         state = 'added'
 
     if new != html:
-        with open(path, 'w', encoding='utf-8', newline='') as fh:
+        with p.open('w', encoding='utf-8', newline='') as fh:
             fh.write(new)
     return state
 
@@ -83,7 +85,7 @@ def main(argv=None):
             rc = 1
             continue
         if a.check:
-            missing = not MANIFEST_RE.search(open(p, encoding='utf-8').read())
+            missing = not MANIFEST_RE.search(pathlib.Path(p).read_text(encoding='utf-8'))
             print(f'[{"缺清单" if missing else "有清单"}] {os.path.basename(p)}')
             if missing:
                 rc = 1

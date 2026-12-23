@@ -139,7 +139,7 @@ html, body {
 - 数值槽：注入的是**数字字符串**（`String(value)`），让素材的 `data-fmt` / `data-suffix` 生效；
   若素材写了 `data-unit` 或用户在设置里选了手动单位，注入脚本**先换算再喂**（并可能改写元素的 `data-suffix`）。
 - 文本槽（`cpu_name` / `gpu1_name` / `_name` / `_status`）：注入的是 `text` 字符串，不参与数值格式化。
-- `/metrics` 整轮失败：CPU 三槽（`cpu_load` / `cpu_load_p` / `cpu_load_e`）清成 `—`，其余槽保持上一轮值；
+- `/metrics` 整轮失败或启动时：CPU 三槽（`cpu_load` / `cpu_load_p` / `cpu_load_e`）清成 `—`；**其余数值槽缺值（`null`）或整轮失败时保持上一轮值**；
   外设请求失败时**整轮跳过**（保留上一轮），只有设备从快照消失才把对应槽清成 `—`。
 - 所以素材**只负责**：① 定义 `__setSlot`；② `data-slot` / `{{占位符}}` 用**真名**
   （`cpu_load` / `gpu1_temp`…）。**不要**自己写 `fetch` / 定时器取数，

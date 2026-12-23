@@ -12,8 +12,8 @@ see: references/contract.md, references/self_check_gates.md
 > **这份是「青春版」—— 供主项目分支使用，不是对外分发物。**
 > 作为技能提示词，它**无需手动分发给他人**；需要更完整的内容时，以主项目文档为准。
 >
-> **体量与减负杠杆**：完整约 22000 字符（~13.8k token）；
-> **删掉文末【附录 · __setSlot 参考脚本】后约 19400 字符（~12.1k token）**。
+> **体量与减负杠杆**：完整正文约 27,000 字符；
+> **删掉文末【附录 · __setSlot 参考脚本】后约 16,200 字符**。
 > 附录只是参考实现 —— 正文 1.3 已用 5 条职责把它的行为写全，删掉后模型仍能自己实现，
 > 而且闸门（B1/B2）会把实现错误挡下来。上下文紧张时放心删。
 >
@@ -95,7 +95,7 @@ see: references/contract.md, references/self_check_gates.md
        tick();
      })();
      `/metrics` 返回 `[{key, value, unit, kind?, text?}]`；`/units` 返回 `{mode, units}`；
-     `/peripherals` 返回 `{devices: [...]}`。**`?__api` 里的端口必须解析**（上位机端口会变）。
+     `/peripherals` 返回 `{devices: [...]}`。**仍须解析 `?__api`**（缺省 `'8766'`，兼容上位机重写参数；注：日志里的 `10013` 是 Windows `WSAEACCES` 错误码，不是备用端口）。
      详细托管步骤 / CSP / 局域网限制 → 技能内 `references/online_hosting.md`。
 ▷ 可选扩展先要文件（缺就先问，别猜、别编）
    | 功能 | 必交文件 | 拿不到时 |
@@ -253,32 +253,34 @@ see: references/contract.md, references/self_check_gates.md
        </script>
   规则：
   □ enabled=true 且至少有一个条件（或 all=true）才算使用；否则不推送、列表也不显示警告标志。
-  □ identifiers 非空时只认精确 identifier，忽略硬件类型/传感器类型。
+  □ `identifiers` 非空时只认精确 identifier，忽略硬件类型/传感器类型；否则 `all=true` 全返；否则 **`hardware_types` 与 `sensor_types` 按 OR（并集）、大小写不敏感匹配**（不是交集！若只要 SuperIO 里的 Fan/Voltage，须改用精确 `identifiers`）。
+  □ `id="advanced-request"` 须用双引号（上位机检测警告标志按字面匹配）。
   □ 页面还要实现 `window.__setAdvanced = function(data){…}` 才会收到推送；不实现就不会发请求。
   □ 数据只走独立回调，不进 __setSlot；使用后主题/素材列表名称后会显示“警告标志”。
   □ 选择条件可先查 `GET /advanced/schema`，别自己猜 identifier。
 
-■ 1.1c FPS（独立可选扩展，1.1.1 起）
+■ 1.1c FPS（独立可选扩展，1.1.3 起）
   说明：帧率是独立指标、独立接口；只有明确要求显示 FPS 时才接。
   □ 开工前先拿到 `fps-snapshot.json`（`GET /fps/snapshot` 或设置里导出），从中挑**需要显示的字段**；没有文件就先问用户，不要凭示例猜。
   □ FPS 只走 `POST /fps`，不放进普通指标、`advanced-request` 或 `__setAdvanced`。字段字典查 `GET /fps/schema`（89 项，含窗口字段），完整样本用 `GET /fps/snapshot`。
-  □ 本地素材在 `</body>` 前声明 `<script type="application/json" id="fps-request">{"fields":["displayedFps","presentedFps","MsBetweenPresents","PresentMode"]}</script>`，并实现 `window.__setFps = d => { /* 使用 d.displayedFps */ }`。申请后每秒回调一次，值不变也回调。
-  □ 空值 / `null` 显示 —，**不要当 0**；`displayedFps` 与 `presentedFps` 口径不同，标题写清用哪一个。
+  □ 本地素材在 `</body>` 前声明 `<script type="application/json" id="fps-request">{"fields":["presentedFps","displayedFps","MsBetweenPresents","PresentMode"]}</script>`（`id` 须双引号；停用时可写 `"enabled": false`），并实现 `window.__setFps = d => { /* 使用 d.presentedFps 等 */ }`。申请后每秒回调一次（按每轮开始时刻调度，未知字段自动过滤，值不变也回调）。
+  □ 主显示优先用 `presentedFps`（提交帧率）；`displayedFps` 是显示变化/上屏帧率，受 DWM 合成、刷新率与遮挡影响，窗口化时可能停在 60，不代表应用实际提交帧率。标题必须写清字段口径，不能把 `displayedFps` 标成“帧率”误导。
+  □ 空值 / `null` 显示 —，**不要当 0**。
   □ 用户需在设置里开启 FPS 并完成「下载并校验」；未安装时回调不会来，页面要能停在 — 并说明原因。
   □ 使用 FPS 的素材会在列表名称旁显示警告标志（三角形感叹号）；仅全屏字段同样算使用扩展。
   □ 只需全屏状态可申请 `isFullscreen`（属于窗口字段），**无需启动 PresentMon**。
   □ FPS 目标窗口按程序检测名单优先：多个名单窗口同时存在时先识别到的（名单顺序）为准，任一为全屏则全屏窗口优先；这个全屏只是内部目标优先级，`/activity` 的 `isFullscreen` 才是对外真实全屏状态。窗口化程序同样可取帧率（多进程浏览器/Electron/WebView2 会合并 GPU 子进程提交）。
-  □ 一个 HTML 内有多块独立区域时可用页面组（仅本地素材注入）：`const g = window.jiadianGroups.subscribe('main', { fps: ['displayedFps'], onData(d){…}, onWindow(w){…} });`，返回 `{ setVisible(v), dispose() }`。`onData` 只收到本组申请的字段，`onWindow` 收到窗口状态与变化（含 `seq`、`initial`）。整页 `fps-request` 与各组在每秒合并为一次请求，字段互不串；`setVisible(false)` 或页面隐藏时暂停。
+  □ 一个 HTML 内有多块独立区域时可用页面组（仅本地素材注入）：`const g = window.jiadianGroups.subscribe('main', { fps: ['presentedFps'], onData(d){…}, onWindow(w){…} });`（若脚本可能先于注入执行，先监听 `window` 上的 `jiadian-groups-ready` 事件再订阅），返回 `{ setVisible(v), dispose() }`。`onData` 只收到本组申请的字段，`onWindow` 收到窗口状态与变化（含 `seq`、`initial`）。整页 `fps-request` 与各组在每秒合并为一次请求，字段互不串；`setVisible(false)` 或 `pagehide` 时暂停（`pageshow` 恢复；离屏 WebView 本身始终 hidden，不看 `visibilitychange`）。
 
-■ 1.1d 程序检测（独立可选，1.1.1 起）
+■ 1.1d 程序检测（独立可选，1.1.3 起）
   说明：名单在应用内维护，素材只按名单标识读状态，并自行决定是否切页。
   □ 开工前先拿到 `activity.json`（「设置 → 性能与数据源 → 程序检测」保存），只用其中的 `lists[].id` / `name`；不得自造标识，也不提交程序名。
   □ 每秒读一次 `GET /activity`，返回 `isFullscreen`（null = 未开启或未知）、`windowMode`、`confidence`、`processes`（false = 快照失败）、`lists.<标识>.{name,running,foreground}`。
   □ `running` 只统计**有窗口打开**的程序：只剩托盘图标、没有窗口不算运行；`foreground` 表示其窗口是否在前台。`null` 表示未开启或暂时无法判断，**与 `false`（已检测且未命中）必须分开处理**。
-  □ 切页、防抖与多个名单同时命中时的优先级都由素材决定；应用内不实现自动切页，也不注入该逻辑。示例骨架见 `app/assets/自动切页演示/v1p/index.html`。
-  □ 读取 `/activity` 的素材也会在列表名称旁显示警告标志（三角形感叹号）。
+  □ 切页、防抖与多个名单同时命中时的优先级都由素材决定；应用内不实现自动切页，也不注入该逻辑。示例骨架见主项目 `app/assets/自动切页演示/v1p/index.html`（仅完整仓库内可见）。
+  □ 上位机按源码是否包含子串 `"/activity"` 判定是否显示警告标志（三角形感叹号；注释里提到也会触发）。
 
-■ 1.1e 多模式 / 多状态素材（1.1.1 起，强制）
+■ 1.1e 多模式 / 多状态素材（1.1.3 起，强制）
   说明：画面由数据或检测切换出的每个状态都是一个独立画面，必须逐个校验；只验默认态不算完成。
   □ 每个状态必须支持 `?state=<名称>` 在 file:// 下强制进入（如 `?state=daily` / `?state=fps`），不依赖 `/activity`、`/fps` 或真实注入；强制时写入示例值。
   □ 强制状态必须在主脚本执行阶段同步生效（不要等 DOMContentLoaded 才隐藏另一状态）：无头校验在 DOMContentLoaded 前扫描，晚切换会让第二模式整段漏检。
@@ -363,7 +365,7 @@ see: references/contract.md, references/self_check_gates.md
   说明：**屏幕上出现的每一个像素都要由你的 CSS 决定**。浏览器给原生控件的默认外观
         （深色底上刺眼的白底 select 下拉、Windows 灰按钮、蓝紫色下划线链接）不算数。
   □ **首选：别用原生控件**。仪表盘上的按钮 / 进度条 / 开关 / 标签页，用 `div` + `span` 自绘
-     （现有 18 套内置主题全部是这么做的：0 个 `button` / `input` / `select` / `a` / `table`）。
+     （主产品现有 25 套内置主题全部是这么做的：0 个 `button` / `input` / `select` / `a` / `table`）。
      其中 `键鼠电量深色` / `键鼠电量浅色` / `键鼠电量终端` 三套是**外设电量专项测试素材**
      （只画 mouse1_* / kbd1_* / peri_count），要照着改就直接抄它们的骨架。
   □ 如果确实要用原生标签（`button` `input` `select` `textarea` `progress` `option`
@@ -400,7 +402,7 @@ see: references/contract.md, references/self_check_gates.md
    2.3 条必备字段（A6）     data-kind="bar" + data-from + data-max + data-box，四个齐全
    2.4 data-box 自洽（A7）  4 个整数、矩形在画布内、且与元素实际 left/top/width 对得上
    2.5 阈值语义             warn / danger 方向正确且 danger ≥ warn
-   2.6 单位不重复           用了 data-suffix 就别再放静态单位元素
+   2.6 单位不重复与声明合法（A14） 用了 data-suffix 就别再放静态单位元素；data-unit 须合法且同槽唯一
    2.7 定位与坐标（A9/A10） absolute 必须有 left/top；坐标一律整数
    2.8 相对定位陷阱（A11）  bottom / right 相对**最近的非 static 祖先**算 —— 把 bottom:0 的
                             元素放进 #render（整块画布高）而不是自己的小容器，就会盖住下方内容
@@ -443,7 +445,7 @@ see: references/contract.md, references/self_check_gates.md
     python check_material.py 你的.html             # 单个文件
     python check_material.py --all --no-render     # 只静态（更快，不启浏览器）
     python check_material.py --all --json          # 机器可读报告（下游程序抓这个）
-  闸门 ↔ 机器编号：闸门1 = A1 A2 A4 B1 ｜ 闸门2 = A5–A11 A13 A15 ｜ 闸门3 = B2–B7 ｜ 闸门4 = 无
+  闸门 ↔ 机器编号：闸门1 = A1 A2 A4 B1 ｜ 闸门2 = A5–A11 A13 A14 A15 ｜ 闸门3 = B2–B7 ｜ 闸门4 = 无
 
 ■ 3.3 高频坑速查
   说明：历次返工里出现频率最高的 7 条，交付前对着代码扫一遍。

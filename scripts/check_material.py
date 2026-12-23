@@ -764,9 +764,10 @@ def bg_kind(html: str) -> str:
     return 'url' if any(u.lower().startswith(('http://', 'https://')) for u in urls) else 'local'
 
 
-def build_manifest(path: str, want=DEFAULT_SIZE) -> dict:
+def build_manifest(path: str, want=DEFAULT_SIZE, html: str | None = None) -> dict:
     """从素材**派生**出机器可读清单（不靠手写，保证与素材一致）。"""
-    html = open(path, encoding='utf-8').read()
+    if html is None:
+        html = pathlib.Path(path).read_text(encoding='utf-8')
     try:
         size = parse_size(html)
     except Exception:
@@ -834,7 +835,7 @@ def _a13_manifest(path, want, res, html):
     if mani.get('schema') != MANIFEST_SCHEMA:
         res['fail'].append(f"A13 清单 schema={mani.get('schema')!r} ≠ {MANIFEST_SCHEMA!r}")
 
-    derived = build_manifest(path, want)          # 与素材实际一致的那一份（单一真源）
+    derived = build_manifest(path, want, html=html)  # 与素材实际一致的那一份（单一真源）
     # size 与**样式声明的尺寸**比，不与 --size 比 —— 后者是 A1 的事，在这里比会变成循环论证
     if list(mani.get('size') or []) != list(derived['size']):
         res['fail'].append(
@@ -1032,7 +1033,7 @@ def _a16_online(html, res):
 
 def static_check(path, want=DEFAULT_SIZE):
     res = _base_static_check(path, want)
-    html = open(path, encoding='utf-8').read()
+    html = pathlib.Path(path).read_text(encoding='utf-8')
     try:
         _a13_manifest(path, want, res, html)
     except Exception as e:
@@ -1111,7 +1112,7 @@ def run_one(path, edge, want, do_render, params=''):
 
 _base_main = main
 
-_OPTS_WITH_VALUE = ('--size', '--edge')
+_OPTS_WITH_VALUE = ('--size', '--edge', '--param')
 
 
 def _wanted_files(argv):
@@ -1124,6 +1125,8 @@ def _wanted_files(argv):
             do_all = True
         elif x.startswith('--size='):
             size = x.split('=', 1)[1]
+        elif x.startswith(('--edge=', '--param=')):
+            pass
         elif x in _OPTS_WITH_VALUE:
             if i + 1 < len(argv):
                 if x == '--size':
@@ -1138,8 +1141,29 @@ def _wanted_files(argv):
     return files, tuple(int(v) for v in size.lower().split('x'))
 
 
+def _ext_parser():
+    ap = argparse.ArgumentParser(description='素材自检（下发前挑出素材自身的 bug，不碰设备）')
+    ap.add_argument('files', nargs='*', help='要检查的 html（默认配合 --all）')
+    ap.add_argument('--all', action='store_true', help='检查 assets/verified_materials/ 下全部 .html')
+    ap.add_argument('--size', default='320x240', help='期望尺寸，默认 320x240')
+    ap.add_argument('--no-render', action='store_true', help='只做静态检查（不启浏览器）')
+    ap.add_argument('--edge', default=None, help='Edge/Chrome 路径')
+    ap.add_argument('--quiet', action='store_true', help='只打印失败项')
+    ap.add_argument('--param', default='', help='追加 URL 参数（如 state=fps）；用于强制校验多模式素材的每个状态')
+    ap.add_argument('--mode', choices=_MODES, default='local',
+                    help='交付形态：local（默认，上位机注入）或 online（自取数，启用 A16–A19）')
+    ap.add_argument('--json', action='store_true', help='以机器可读 JSON 格式输出报告')
+    ap.add_argument('--emit-manifest', action='store_true',
+                    help='仅派生并打印清单块 <script id="material-manifest">，不做检查')
+    return ap
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
+
+    if '-h' in argv or '--help' in argv:
+        _ext_parser().print_help()
+        return 0
 
     # --mode：先摘掉（基础 main 的 argparse 不认识它）
     try:

@@ -18,7 +18,7 @@ see: references/contract.md, references/output_format.md
 **两套编号别搞混**：
 
 - 闸门编号 = **1 / 2 / 3 / 4**（本文档用）
-- 机器编号 = **A1–A15**（静态契约）+ **B1–B7**（无头真渲染），由 `scripts/check_material.py` 产出
+- 机器编号 = **A1–A15**（静态契约；在线形态另加 **A16–A19**）+ **B1–B7**（无头真渲染），由 `scripts/check_material.py` 产出
 
 ---
 
@@ -45,7 +45,7 @@ see: references/contract.md, references/output_format.md
 | 2.3 | 条必备字段 | A6 | `data-kind="bar"` 必须有 `data-from` + `data-max` + `data-box` |
 | 2.4 | `data-box` 自洽 | A7 | 4 个整数、矩形在画布内、且与元素**实际 `left/top/width` 对得上** |
 | 2.5 | 阈值语义 | — | `data-warn` / `data-danger` 方向正确且 `danger ≥ warn` |
-| 2.6 | 单位不重复 | — | 用了 `data-suffix` 就别再放静态单位元素（否则 `63%%`） |
+| 2.6 | 单位不重复与声明合法 | A14（声明）/ —（重复） | 用了 `data-suffix` 就别再放静态单位元素（否则 `63%%`）；写了 `data-unit` 须合法、与 `data-suffix` 一致、匹配槽位单位族且同槽唯一（A14） |
 | 2.7 | 定位与坐标 | A9 / A10 | `position:absolute` 必须有 `left/top`（或 `right/bottom`）；坐标一律整数 |
 | 2.8 | 相对定位陷阱 | — | `bottom`/`right` 相对**最近的非 static 祖先**算 —— 放进整块画布高的容器而不是自己的小容器，会盖住下方整片内容 |
 | 2.9 | 不越界 | A11 | 任何元素的**内容包围盒**都不超出 `{W}×{H}`（长文本 + 偏大的 `left` 最常超） |
@@ -55,7 +55,7 @@ see: references/contract.md, references/output_format.md
 
 > A12 = DOCTYPE、A3 = 禁居中 —— 属"一般不会写错、但错了直接跑不起来"的兜底项，机器自动判。
 
-**不通过怎么办**：2.5 / 2.6 / 2.8 机器查不到，靠自查；其余按机器报告就地改。
+**不通过怎么办**：2.5 / 2.6（重复静态单位）/ 2.8 机器查不到，靠自查；其余按机器报告就地改。
 2.10 别手抄清单 —— 用 `--emit-manifest` 打印、或 `add_manifest.py` 就地回填，然后重跑。
 
 ---
@@ -133,8 +133,8 @@ python scripts/check_material.py page.html --mode online # 在线素材（多查
 
 > 机器能查的是**坐标级**问题（重叠 / 越界 / 对比度 / 字号 / 清单自洽）；
 > 查不到的是**"坐标都对但看着还是别扭"**（如某个角标位置很莫名其妙）—— 那一类只能靠人眼。
-> **注意**：本技能**不做预览 / 截图 / 渲染出图**，闸门 4 的"看图"用你已有的预览手段完成，
-> 本技能只负责给出"该看什么"的清单。
+> **注意**：`check_material.py` 只做断言不出图；闸门 4 的“看图”由有视觉能力的模型用 `scripts/screenshot.py` 自检，
+> 不能读图的模型则把清单和截图路径交给人。
 >
 > ⚠️ **B 层跑不起来**：如果 `B0` 报 `Errno 13` / `WinError 5`（临时目录写不了）或浏览器
 > `platform_channel ... 拒绝访问`，说明当前会话是受限令牌 / 沙箱 / EDR 拦截，与素材无关 ——
@@ -154,7 +154,7 @@ python scripts/check_material.py page.html --mode online # 在线素材（多查
 
 ---
 
-## 多状态与切换复查（1.1.1 起，强制）
+## 多状态与切换复查（1.1.3 起，强制）
 
 - 每个运行状态单独过检：`check_material.py 文件 --size 320x170|320x240 --param state=<名称>`，
   并逐态截图；不能用默认态的 PASS 代替第二模式。

@@ -1,6 +1,6 @@
 ---
 name: jiadian-monitor-skills
-description: Generate and validate single-file HTML materials for small embedded RGB565 panels (320x240 / 320x170) driven by an offscreen-browser + frame-diff streaming pipeline. Covers the material contract (fixed viewport, data-slot placeholders, __setSlot injection entry, background conventions), an embedded machine-readable manifest plus a JSON check report so downstream programs can scrape results, a self-contained checker (static A1-A19 + headless runtime B1-B7), the real local-API call map (8766 injection / 8765 USB handoff), the two delivery modes (local file with app-injected data, or an online page hosted on https/LAN that fetches the local API itself), the optional advanced raw-sensor channel (`advanced-request` + `__setAdvanced` + `POST /advanced`, opt-in only), the optional FPS channel (`fps-request` + `__setFps` + `POST /fps`), and program-detection driven page switching (`GET /activity`, whitelist ids from `activity.json`). Materials that use these must first obtain the matching snapshot files (`fps-snapshot.json`, `activity.json`) instead of guessing ids or fields. Includes the full pitfall list. Use when asked to 生成/设计/排版 一块监控面板或仪表盘素材 for an embedded screen, 校验/自检 素材是否合规, review a panel HTML for contract, alignment or readability problems, 做一个托管到云端或局域网的在线面板, or build a library of panel styles. Do NOT use for previewing/rendering screenshots, for the streaming or delivery pipeline, or for general web pages.
+description: Generate and validate single-file HTML monitoring panels for small embedded RGB565 screens (320x240 V2 / 320x170 V1P) rendered in an offscreen WebView2 frame-diff pipeline. Covers local (app-injected via window.__setSlot) and online (https/LAN self-fetch) delivery modes, the material contract (fixed viewport, data-slot placeholders, background rules, embedded JSON manifest), static A1-A19 and headless runtime B1-B7 checks, optional channels (advanced raw sensors, FPS via fps-request/__setFps, activity auto-switching via GET /activity), multi-state ?state= verification, and self-check screenshots via scripts/screenshot.py for Gate 4 review. Use when asked to 生成/设计/排版 嵌入式小屏监控面板或仪表盘素材, 校验/自检 素材合规性, review panel HTML for contract/alignment/readability issues, 制作托管到云端或局域网的在线面板, or build a panel style library. Do NOT use for formal preview galleries, the streaming/USB delivery pipeline, or general web pages.
 agent_created: true
 ---
 
@@ -47,7 +47,9 @@ see: references/capability.md
 LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<script type="application/json" id="advanced-request">`
 声明范围（`enabled` / `all` / `hardware_types` / `sensor_types` / `identifiers`），并实现
 `window.__setAdvanced = function(data){…}`。两者都有才会每秒 `POST /advanced`，由后端按声明过滤；
-不写就不请求、不推送。标识符优先于类型条件；可用 `GET /advanced/schema` 查可选项。
+不写就不请求、不推送。**过滤规则**：`identifiers` 非空时只按精确 ID 匹配（忽略类型条件）；
+否则 `all: true` 全返；否则 `hardware_types` 与 `sensor_types` 为 **OR（并集）**、大小写不敏感。
+`id="advanced-request"` 须用双引号（上位机检测警告标志按字面匹配）。可用 `GET /advanced/schema` 查可选项。
 使用后主题/素材列表名称后会显示警告标志。普通数据仍走 `__setSlot`，这条通道**不混入槽位**。
 
 **第二条通道：外设电量**。同一段注入脚本还会拉 `http://127.0.0.1:8766/peripherals`，
@@ -70,15 +72,19 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 `p16_peri_terminal.html`（终端风）。
 
 **可选扩展：FPS（`fps-request` + `__setFps`）**。只有明确要显示帧率时才接：
-在 `</body>` 前写 `<script type="application/json" id="fps-request">{"fields":[…]}</script>`，
-并实现 `window.__setFps = d => {…}`；上位机每秒 `POST /fps` 一次，值不变也回调。
+在 `</body>` 前写 `<script type="application/json" id="fps-request">{"fields":[…]}</script>`（`id` 须双引号；
+停用时可写 `"enabled": false`），并实现 `window.__setFps = d => {…}`；上位机每秒 `POST /fps` 一次
+（按每轮开始时刻调度，未知字段会被自动过滤，值不变也回调）。
 字段来自实际导出的 `fps-snapshot.json`（`GET /fps/snapshot`，89 项含窗口字段）；
-**开工前先拿到这份文件**，不要照示例猜。空值 / `null` 显示 `—`，不要当 0。
+**开工前先拿到这份文件**，不要照示例猜。主显示优先用 `presentedFps`（提交帧率）；
+`displayedFps` 受 DWM 合成 / 刷新率 / 遮挡影响，标题须写清口径。空值 / `null` 显示 `—`，不要当 0。
 只判断全屏只需窗口字段（`isFullscreen` 等），**不需要安装 PresentMon**。
 本地素材一个 HTML 内有多块独立区域时可用页面组（**仅本地注入**）：
-`const g = jiadianGroups.subscribe('id', { fps:['displayedFps'], onData(d){…}, onWindow(w){…} })`，
+`const g = jiadianGroups.subscribe('id', { fps:['presentedFps'], onData(d){…}, onWindow(w){…} })`
+（若脚本早于注入执行，可监听 `window` 上的 `jiadian-groups-ready` 事件再订阅），
 返回 `{ setVisible(v), dispose() }`；`onData` 只收本组字段，`onWindow` 收窗口状态与变化（含 `seq` / `initial`），
-整页与各组每秒合并成一次请求，互不串字段。使用 FPS 的素材在列表名称旁显示三角形感叹号警告标志。
+整页与各组每秒合并成一次请求，互不串字段；`pagehide` 时暂停、`pageshow` 时恢复。
+使用 FPS 的素材在列表名称旁显示三角形感叹号警告标志。
 `/fps` 实际观察的窗口按程序名单优先，**窗口化程序同样可取帧率**：
 - 目标窗口 = 程序名单里的窗口（不直接跟随任意前台窗口）；同时打开多个名单窗口时
   **先识别到的（名单顺序）为准**；若其中任一名单窗口处于全屏，则以全屏窗口为准。
@@ -94,8 +100,9 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 `running` 只统计**有窗口打开**的程序，托盘/无窗口进程不算；`null`（未开启或无法判断）与 `false`（未命中）
 必须分开处理。切页、防抖和优先级由素材实现，应用不注入该逻辑。
 **开工前先拿到 `activity.json`**，只用其中的 `lists[].id`；不得自造标识，也不提交程序名。
-可参考 `app/assets/自动切页演示/v1p/index.html`（320×170）。
-读取 `/activity` 的素材同样在列表名称旁显示警告标志。在线素材也能直接 `fetch` `GET /activity`（CORS 开放）；FPS 在线页面按 `POST /fps` 自己轮询，见
+可参考主项目里的 `app/assets/自动切页演示/v1p/index.html`（320×170；仅在完整仓库内可见）。
+注意上位机按源码是否包含子串 `"/activity"` 判定是否显示警告标志（注释里提到也会触发）。
+在线素材也能直接 `fetch` `GET /activity`（CORS 开放，支持 GET/HEAD，其它方法 405）；FPS 在线页面按 `POST /fps` 自己轮询，见
 `references/online_hosting.md`。
 
 **多状态素材必须逐态校验并在切换后复查**（详见 `references/contract.md` C13 与
@@ -120,7 +127,7 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 |---|---|
 | ✅ **做** | **生成**素材（写 HTML）· **验证**素材（静态契约 + 运行时行为） |
 | ✅ **做** | **定义产物格式** —— 素材内嵌机器可读清单 + 自检 JSON 报告（下游程序直接抓） |
-| ❌ **不做** | **预览 / 截图 / 渲染出图** —— 交给别的环节 |
+| ❌ **不做** | **对外预览图 / 正式渲染出图** —— 交给别的环节（仅提供 `scripts/screenshot.py` 供模型自检闸门 4） |
 | ❌ **不做** | 抓帧、差分、协议、USB 下发、设备交互 —— 那是上位机的事 |
 | ❌ **不做** | 普通网页 / 桌面端界面 |
 
@@ -198,8 +205,8 @@ LHS 共享内存里的杂项原始传感器时，才在 `</body>` 前写 `<scrip
 | C8 | **样式全自控（A15）** | 屏上每个像素都得由素材自己的 CSS 决定。原生控件（`button` `input` `select` `textarea` `progress` `option` `ul` `ol` `dl` `h1`–`h6` `a` `table` `fieldset` `pre` `hr`）**要么不用**（`div`/`span` 自绘），**要么在样式里显式接管**（`appearance:none` + `background` + `border` + `font-family`…）；出现却未接管 = A15 FAIL |
 
 > **C8 的来源**：深色面板里放一个没接管的 `<select>`，展开瞬间是纯白底（RGB565 上像闪光灯）；
-> `<a>` 不接管就是 UA 蓝链 + 下划线，在霓虹 / 磷光主题里彻底出戏。现有 18 套内置主题
-> （其中 16 套已收进 `assets/verified_materials/` 作为回归样例）全部用 `div`/`span` 自绘，原生控件数为 0 —— **这是默认做法，不是特例**。
+> `<a>` 不接管就是 UA 蓝链 + 下划线，在霓虹 / 磷光主题里彻底出戏。主产品现有 25 套内置主题
+> （其中 16 套标准硬件/外设主题已收进 `assets/verified_materials/` 作为回归样例）全部用 `div`/`span` 自绘，原生控件数为 0 —— **这是默认做法，不是特例**。
 
 
 最小骨架：
@@ -374,15 +381,15 @@ python scripts/check_material.py your.html --edge "C:\Program Files\...\msedge.e
 
 | 层 | 需要什么 | 查什么 |
 |---|---|---|
-| **静态契约 A1–A15**（在线形态另加 **A16–A19**） | 只要 Python | 尺寸能否推断、禁居中、`{{}}`↔`data-slot` 闭环、`data-from` 引用有效、条必备字段、`data-box` 格式与越界、id 重复、半像素、`absolute` 缺 `left/top`、元素越界、DOCTYPE、**产物清单块是否齐全自洽**、**原生控件是否被样式接管（A15）** |
+| **静态契约 A1–A15**（在线形态另加 **A16–A19**） | 只要 Python | 尺寸能否推断、禁居中、`{{}}`↔`data-slot` 闭环、`data-from` 引用有效、条必备字段、`data-box` 格式与越界、id 重复、半像素、`absolute` 缺 `left/top`、元素越界、DOCTYPE、**产物清单块是否齐全自洽（A13）**、**单位声明合法与单槽单单位（A14）**、**原生控件是否被样式接管（A15）** |
 | **运行时行为 B1–B7** | Python + 本机浏览器 | `__setSlot` 存在、逐槽注入 `0/50/100/999` 不抛错、无残留占位符、内容包围盒、元素重叠、字号、**文字对比度** |
 
 > **运行时那层为什么要浏览器**：`B2`（注入不抛错）、`B5`（重叠）、`B6`（字号）、`B7`（对比度）
 > 都必须在**真实布局**下量 —— 尤其是 `B7`，它要取文字中心点、用 `elementsFromPoint`
 > 把逐层底色按 alpha 合成出真实底色，再算 WCAG 比值。纯静态文本分析做不到。
 >
-> ⚠️ **这不是预览**：它把 DOM `--dump-dom` 回读出来做断言，**不产出任何图片、不做视觉呈现**。
-> 预览/截图是另一个环节的事。若连浏览器也不想开，加 `--no-render` 只跑静态层。
+> ⚠️ **这不是预览**：它把 DOM `--dump-dom` 回读出来做断言，**检查步骤本身不产出图片**（视觉自检另走 `scripts/screenshot.py`）。
+> 预览/正式出图是另一个环节的事。若连浏览器也不想开，加 `--no-render` 只跑静态层。
 
 ### 有视觉能力，就自己截图看（**该做，不是可选**）
 
@@ -404,7 +411,7 @@ python scripts/check_material.py your.html --edge "C:\Program Files\...\msedge.e
 | 闸门 | 查什么 | 机器 |
 |---|---|---|
 | **1 · 完整性** | 单文件、尺寸声明、`{{}}`↔`data-slot` 闭环、`__setSlot` 存在 | A1 A2 A4 B1 |
-| **2 · 格式与规格** | 命名唯一、引用有效、条必备字段、`data-box` 自洽、阈值语义、单位不重复、定位与整数坐标、不越界、**产物清单块齐全自洽**、**原生控件样式自控** | A5–A11 **A13 A15** |
+| **2 · 格式与规格** | 命名唯一、引用有效、条必备字段、`data-box` 自洽、阈值语义、单位不重复、定位与整数坐标、不越界、**产物清单块齐全自洽**、**单位声明合法**、**原生控件样式自控** | A5–A11 **A13 A14 A15** |
 | **3 · 运行时行为** | 注入不抛错、无残留占位符、不重叠、字号、对比度、动态面积 | B2–B7 |
 | **2·b 在线形态** | 页面自己取数、资源可托管、失败可见、不越权 | **A16–A19**（`--mode online`） |
 | **4 · 内容与主题一致性** | 主题对得上、每个槽有真实数据来源、中英混用统一、明暗分布与多样性、信息层级 | **看**（机器查不了）：模型有视觉就自己截图判，没有就交给人 |
@@ -496,7 +503,7 @@ python scripts/check_material.py your.html --edge "C:\Program Files\...\msedge.e
 |---|---|---|
 | **画面正常、数据永远不动** ⭐ | 页面设了 CSP 没放行本机接口（`connect-src`），fetch 被拦；控制台是 `Refused to connect` | CSP 加 `connect-src 'self' http://127.0.0.1:8766`（A18 会提示） |
 | **`Failed to fetch`、无任何报错** ⭐ | 浏览器 LNA（Local Network Access，原 PNA）把「公网 origin → 127.0.0.1」拦了，或被降级成 preflight 失败 | 见 `references/online_hosting.md` §LNA；局域网部署时整站同源 http 更稳 |
-| **端口写死 8766** | 8766 被占时上位机会重试到 10013 等端口，页面还打旧端口 | 必须读 `?__api`：`new URLSearchParams(location.search).get('__api') || '8766'`（A16 判） |
+| **端口写死 8766** | 当前固定端口是 8766（注：日志里的 `10013` 是 Windows `WSAEACCES` 保留段错误码，**不是**备用端口，绑定失败会每 5s 重试 8766），但上位机加载在线页面会重写 `?__api=<实际端口>`，仍不应写死 | 必须读 `?__api`：`new URLSearchParams(location.search).get('__api') || '8766'`（A16 判） |
 | **本机打开正常、托管后 404/白屏** | 资源写成盘符或绝对路径（`C:\\bg.png`、`/assets/x.png`），本机 `file://` 恰好能取到 | 一律相对路径；❌ `file://`、❌ 盘符、❌ `..` 跑出站点根（A17 判） |
 | **`/metrics` 失败把 CPU 画成 0%** | 同 C2 的 `—` 约定：网络失败 ≠ 空载 | 失败写 `—`、条宽 0 但**不显示 0%**；恢复后自动继续 |
 | **同时被注入又自己取数** | 页面既自取又被 app 注入（当本地素材用时），两路同时写槽 | 自取代码加 `if (location.protocol !== 'file:')` 守卫 —— 本地模式是 `file://`，在线是 `http(s)`，一份代码两种模式不打架 |
@@ -542,4 +549,4 @@ python scripts/check_material.py your.html --edge "C:\Program Files\...\msedge.e
 
 - **Python 3.8+**（验证脚本只用标准库）。
 - **Edge 或 Chrome** —— 仅"运行时验证"那一层需要；`--no-render` 可完全跳过。
-- **不需要联网、不需要设备** —— 全程不碰真机、不产出截图。
+- **不需要联网、不需要设备** —— 全程不碰真机；`check_material.py` 不出图，仅 `screenshot.py` 供模型自检闸门 4 时出 PNG。

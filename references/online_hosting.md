@@ -82,23 +82,25 @@ app **不会**给在线页面注入取数脚本 —— 注入脚本是给 `file:
 | 端点 | 用途 | 注意 |
 |---|---|---|
 | `GET /fps/schema` | 查 FPS 字段字典（89 项） | 任意来源可读；素材开工前先导出 `fps-snapshot.json` |
-| `POST /fps` | body `{fields:[…]}`，每秒取帧率 | 只允许本机页面或**当前激活素材的来源**；空值显示 `—`。在线页面自己用 `setTimeout` 1 秒一轮，不要依赖注入 |
-| `GET /activity` | 程序检测状态（全屏 + 名单运行/前台） | CORS 开放，所有来源可读；只读，`POST` 返回 405 |
-| `POST /advanced` | 进阶原始传感器（body 为 `advanced-request`） | 在线页面自己声明、自己轮询；不经过 `__setAdvanced` |
-| `GET /fps/window` / `POST /fps/window` | 窗口状态与变化游标（`{since}`） | 在线页面若只需全屏状态可用它，不必读取完整 FPS |
+| `POST /fps` | body `{fields:[…]}`（`deny_unknown_fields`），每秒取帧率 | 仅允许无 Origin、`Origin: null` 或**当前激活渲染会话对应的来源**（否则 `403`）；空值显示 `—`。在线页面自己用 `setTimeout` 1 秒一轮，不要依赖注入 |
+| `GET /activity` | 程序检测状态（全屏 + 名单运行/前台） | CORS 开放，所有来源可读；只读（支持 GET/HEAD，其它方法返回 405） |
+| `POST /advanced` | 进阶原始传感器（body 为 `advanced-request`） | 在线页面自己声明、自己轮询；不经过 `__setAdvanced`；**`hardware_types` 与 `sensor_types` 按 OR（并集）过滤** |
+| `GET /fps/window` / `POST /fps/window` | 窗口状态与变化游标（`{since?}`） | 同样受 `fps_allowed(origin)` 限制（非授权来源 `403`）；在线页面若只需全屏状态可用它，不必读取完整 FPS |
 
 ```js
-// 在线页面自取 FPS（每秒一轮；fields 来自 fps-snapshot.json）
-const fields = ["displayedFps", "presentedFps", "MsBetweenPresents"];
+// 在线页面自取 FPS（每秒一轮；fields 来自 fps-snapshot.json，主显示优先 presentedFps）
+const fields = ["presentedFps", "displayedFps", "MsBetweenPresents"];
+const port = new URLSearchParams(location.search).get("__api") || "8766";
+const fpsUrl = "http://127.0.0.1:" + port + "/fps";
 async function tick() {
   try {
-    const r = await fetch("http://127.0.0.1:8766/fps", {
+    const r = await fetch(fpsUrl, {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fields }),
     });
     if (r.ok) {
-      const d = await r.json();          // 未开启扩展时不会返回 200 数据，保持 —
-      if (d && !d.error) renderFps(d);
+      const d = await r.json();          // 未开启扩展时字段为 null，保持 —
+      if (d && !d.error && !d.paused) renderFps(d);
     }
   } catch (_) { /* 网络失败保留上一帧，不闪 0 */ }
   setTimeout(tick, 1000);
@@ -114,8 +116,8 @@ tick();
 
 ### 3.2 端口：必须读 `?__api`
 
-上位机加载在线页面时会追加 `?__api=<实际端口>`（默认 8766，被占用会重试到 10013 等端口）。
-**页面不要写死 8766**，否则端口一变就全屏 `—`。
+上位机加载在线页面时会重写/追加 `?__api=<实际端口>`（目前固定为 `8766`；日志里的 `10013` 是 Windows `WSAEACCES` 保留段错误码，**不是**备用端口）。
+**页面仍不要写死 8766**，应从 `?__api` 读取以兼容后续端口变更或重写。
 
 ```js
 var port = new URLSearchParams(location.search).get('__api') || '8766';
@@ -236,7 +238,7 @@ var BASE = 'http://127.0.0.1:' + port;
 
 1. **托管地址**（https，或局域网私有地址 http）+ 一句「怎么更新」。
 2. **页面自检结论**：`python scripts/check_material.py page.html --mode online`。
-3. **清单块**里写 `"mode": "online"`（见 `references/output_format.md`）。
+3. **清单块**里写 `"mode": "online"`（见 `references/output_format.md`）。若页面使用进阶原始传感器，需手动在 `online/<slug>.toml` 里补 `[advanced]` 段用于列表警告标志（UI 编辑保存时会保留；**目前 TOML 仅镜像 `[advanced]`，暂不支持 `[fps]` / `[activity]`**）。
 4. **两种尺寸的地址**（V1P 320×170 / V2 320×240 各一份，或用同一个页面按视口自适应 —— 不推荐，
    小屏素材按固定视口排版更稳）。
 5. 一句**取不到数据时会显示什么**（`—` / `重试中` / `未连接`），方便现场判断是"没数据"还是"页面坏了"。
